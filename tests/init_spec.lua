@@ -26,7 +26,7 @@ h.run_suite("init_spec", {
 			end
 
 			local agy = require("agy")
-			agy.setup({})
+			agy.setup({ ui = { auto_warmup = false } })
 			h.assert_eq("", agy.status())
 
 			-- 验证开关与日志命令在无活跃进程时均可安全执行不抛错
@@ -34,6 +34,7 @@ h.run_suite("init_spec", {
 			agy.close()
 			vim.cmd("AgyLog")
 			vim.cmd("close")
+			agy.setup({})
 		end,
 	},
 })

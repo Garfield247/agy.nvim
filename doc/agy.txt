@@ -55,7 +55,11 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 ==============================================================================
 4. KEYMAPS IN CHAT WINDOW                                     *agy-keymaps*
 
-`q`         Close AGY panel
+`q`         Close AGY panel and restore focus to previous window
+`<Tab>`     Switch focus between chat and prompt windows
+`zt`        Toggle folding/expanding thinking blocks
+`ga`        Attach workspace file or open buffer as context (`<C-g>` in Insert)
+`gx`        Clear staged context attachments
 `<C-c>`     Cancel active turn
 `gm`        Switch model
 `gM`        Switch mode
@@ -65,6 +69,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `gn`        New session
 `<CR>`      Send prompt (in prompt buffer Normal mode)
 `<C-s>`     Send prompt (in prompt buffer Insert mode)
-`<C-x><C-o>` Complete CLI slash commands (in prompt buffer)
+`<C-p>/<C-n>` Cycle prompt history (or navigate completion menu when visible)
+`<1-9>/y/n` Approve/deny in floating permission dialog (`<Esc>` cancels)
 
 vim:tw=78:ts=8:ft=help:norl:
