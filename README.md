@@ -61,12 +61,23 @@
 
 ---
 
+## 常用命令与面板快捷键
+
+| 命令 | 功能说明 |
+| :--- | :--- |
+| `:AgyToggle` / `:AgyOpen` / `:AgyClose` | 打开、切换或关闭右侧双窗对话面板 |
+| `:[range]AgySend [prompt]` | 采集当前文件或 Visual 选区，附加 `[prompt]` 时立即发送 |
+| `:AgyDiag[!] [prompt]` | 采集当前 Buffer（加 `!` 仅当前行）LSP Diagnostics 发送排查 |
+| `:AgySessions` / `:AgyNew` / `:AgyFork` | 加载历史 CLI 会话、新建会话或分叉当前会话 |
+| `:AgyModel` / `:AgyMode` / `:AgyEffort` | 动态切换可用模型、执行模式 (`default`/`accept-edits`/`auto`/`plan`) 与思考挡位 |
+| `:AgyCancel` / `:AgyLog` | 中断当前轮次（含挂起权限弹窗）或查看 `agy acp` `stderr` 日志 |
+
 ## 路线图 (Roadmap)
 
 - [x] **立项与架构基线 (RFC v0.1)**：完成 `agy acp` 协议实测采样、分层状态机设计与微任务拆解
-- [ ] **Phase 1 (v0.1 MVP)**：
+- [x] **Phase 1 (v0.1 MVP)**：
   - NDJSON 异步传输层与双向 JSON-RPC 2.0 路由器
-  - 会话状态机（`new` / `list` / `resume` / `fork` / `close` / `cancel` / `set_config_option`）
+  - 会话状态机（`new` / `list` / `resume` / `load` / `fork` / `close` / `cancel` / `set_config_option`）
   - `fs/*` 脏 Buffer 读取桥接、写入落盘同步与 `session/request_permission` 授权拦截器
   - 右侧流式 Chat UI + 输入框 + 选区/LSP 诊断上下文注入 + Picker & Lualine 状态组件
 - [ ] **Phase 2 (v0.2 增强)**：

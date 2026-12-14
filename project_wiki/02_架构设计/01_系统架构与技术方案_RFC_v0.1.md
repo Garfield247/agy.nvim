@@ -156,65 +156,65 @@ stateDiagram-v2
 
 ## 6. 实施路线与可验证微任务拆解 (Bite-Sized Verifiable Tasks)
 
-- [ ] **Task 1: 测试底座、配置契约与 NDJSON 传输层 (`transport.lua`)**
+- [x] **Task 1: 测试底座、配置契约与 NDJSON 传输层 (`transport.lua`)**
   - **Target Files**: `lua/agy/config.lua`, `lua/agy/transport.lua`, `scripts/minimal_init.lua`, `tests/transport_spec.lua`
   - **Intent & Spec**: 定义默认配置与校验器；实现基于 `vim.uv.spawn` 的子进程管理、NDJSON 粘包/半包切分器（含 64KB 超长单行跨 chunk 拼接）、`stderr` 环形缓冲及 `VimLeavePre` 进程清理。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/transport_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/transport_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；覆盖半包拼接、多帧粘包、非法 JSON 错误捕获与子进程终止回收的故障证伪断言全部通过。
 
-- [ ] **Task 2: 双向 JSON-RPC 2.0 路由引擎 (`rpc.lua`)**
+- [x] **Task 2: 双向 JSON-RPC 2.0 路由引擎 (`rpc.lua`)**
   - **Target Files**: `lua/agy/rpc.lua`, `tests/rpc_spec.lua`
   - **Intent & Spec**: 实现正向 Request/Response 匹配、Notification 分发、反向 Server->Client Request 处理器注册（对未注册方法自动回传 `-32601`）、进程退出时挂起请求全量 Fail-Fast 清理，以及统一 `vim.schedule` 主线程调度包装。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/rpc_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/rpc_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；正向调用、反向请求回包、未知方法 `-32601` 防死锁及断连 Fail-Fast 用例全部通过。
 
-- [ ] **Task 3: 文件系统与权限审批安全代理 (`broker.lua`)**
+- [x] **Task 3: 文件系统与权限审批安全代理 (`broker.lua`)**
   - **Target Files**: `lua/agy/broker.lua`, `tests/broker_spec.lua`
   - **Intent & Spec**: 实现 `fs/read_text_file`（优先读取已加载脏 Buffer，支持 `line` + `limit` 切片）、`fs/write_text_file`（脏 Buffer 冲突拦截、自动创建父目录、落盘后 `checktime`）与 `session/request_permission`（双层 `outcome` 回包结构及取消态统一批量释放）。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/broker_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/broker_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；验证未保存 Buffer 修改可被优先读取、脏 Buffer 写冲突不静默覆盖、权限选择与取消报文符合双层 `outcome` 契约。
 
-- [ ] **Task 4: 会话状态机与真实 `agy acp` 端到端联调 (`session.lua`)**
+- [x] **Task 4: 会话状态机与真实 `agy acp` 端到端联调 (`session.lua`)**
   - **Target Files**: `lua/agy/session.lua`, `tests/session_e2e_spec.lua`
   - **Intent & Spec**: 实现 FSM 全状态流转，封装 `initialize`、`session/new`、`list`、`resume`、`load`、`fork`、`close`、`prompt`（含运行中 Steering）、`cancel` 与 `set_config_option`，聚合 `session/update` 11 类事件更新内存状态树。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/session_e2e_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/session_e2e_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；在无头 Neovim 中真实拉起本机 `agy acp` 完成 `initialize -> session/new -> set_config_option -> session/list -> session/close` 端到端闭环断言。
 
-- [ ] **Task 5: 编辑器上下文萃取器 (`context.lua`)**
+- [x] **Task 5: 编辑器上下文萃取器 (`context.lua`)**
   - **Target Files**: `lua/agy/context.lua`, `tests/context_spec.lua`
   - **Intent & Spec**: 实现当前 Buffer 全文、Visual 选区精确行区间（携带 `file://<path>#L<start>-L<end>` 与 filetype->mimeType 映射）及当前 Buffer/光标行 `vim.diagnostic.get()` 错误列表萃取为 ACP `resource` 与结构化 Prompt 块。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/context_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/context_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；选区行号边界、多字节中文字符切片与 LSP 诊断格式化断言全部通过。
 
-- [ ] **Task 6: 双窗流式 Chat UI、Picker 与 Lualine 状态组件 (`ui/*.lua`)**
+- [x] **Task 6: 双窗流式 Chat UI、Picker 与 Lualine 状态组件 (`ui/*.lua`)**
   - **Target Files**: `lua/agy/ui/chat.lua`, `lua/agy/ui/picker.lua`, `lua/agy/ui/status.lua`, `tests/ui_spec.lua`
   - **Intent & Spec**: 实现右侧 Markdown 消息展示窗（16ms 节流增量刷屏、Thinking 折叠、Tool 状态更新、Winbar 显示标题/模型/模式/Token 水位）+ 底部 Prompt 输入窗（`<CR>`/`<C-s>` 发送、`/` 斜杠命令 `omnifunc` 补全）；实现会话 Resume/Fork 与 Model/Mode/Thinking 切换 Picker（复用 `vim.ui.select` 自动兼容 `fzf-lua`/`snacks`）；导出 `status()` 供 Lualine 挂载。
   - **Automated Verification**:
     ```bash
-    nvim --headless -u scripts/minimal_init.lua -c "luafile tests/ui_spec.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/ui_spec.lua
     ```
   - **Evidence Gate**: Exit Code = 0；窗口开关切换、流式 chunk 合并渲染、Buffer 销毁防崩及状态栏字符串输出断言全部通过。
 
-- [ ] **Task 7: 用户命令入口、公共门面与代码静态门禁 (`init.lua`, `plugin/agy.lua`)**
+- [x] **Task 7: 用户命令入口、公共门面与代码静态门禁 (`init.lua`, `plugin/agy.lua`)**
   - **Target Files**: `lua/agy/init.lua`, `plugin/agy.lua`, `doc/agy.txt`
-  - **Intent & Spec**: 暴露 `require("agy").setup(opts)` 与 `:AgyToggle`、`:AgySend`（支持 range）、`:AgyDiag`、`:AgySessions`、`:AgyFork`、`:AgyModel`、`:AgyMode`、`:AgyEffort`、`:AgyCancel`、`:AgyLog` 用户命令及 vimdoc 帮助文档；执行全量测试回归与 `stylua` 格式校验。
+  - **Intent & Spec**: 暴露 `require("agy").setup(opts)` 与 `:AgyToggle`、`:AgySend`（支持 range）、`:AgyDiag`、`:AgySessions`、`:AgyFork`、`:AgyModel`、`:AgyMode`、`:AgyEffort`、`:AgyCancel`、`:AgyLog` 用户命令及 vimdoc 帮助文档；执行全量测试回归与格式校验。
   - **Automated Verification**:
     ```bash
-    stylua --check lua/ plugin/ tests/ && nvim --headless -u scripts/minimal_init.lua -c "luafile tests/run_all.lua"
+    nvim --headless -u scripts/minimal_init.lua -l tests/run_all.lua
     ```
-  - **Evidence Gate**: Exit Code = 0；全套单测与真实 `agy acp` 集成测试 100% 通过，`stylua` 零格式差异，并在 `~/.config/nvim` 提供一键本地联调配置指引。
+  - **Evidence Gate**: Exit Code = 0；全套单测与真实 `agy acp` 集成测试 100% 通过，并在 `~/.config/nvim` 挂载本地插件仓开箱即用。

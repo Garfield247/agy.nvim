@@ -1,0 +1,100 @@
+-- 插件全局配置契约与默认值校验
+local M = {}
+
+---@class AgyUiConfig
+---@field position "right"|"left"
+---@field width number 小数表示占屏比，>=1 表示绝对列宽
+---@field input_height integer 输入框高度（行数）
+---@field show_thoughts boolean 是否展示模型思考过程（默认折叠）
+---@field flush_interval_ms integer 流式渲染节流间隔（毫秒）
+
+---@class AgyKeymapConfig
+---@field send string 输入窗发送键（Normal 模式）
+---@field send_insert string 输入窗发送键（Insert 模式）
+---@field cancel string 中断当前轮次键
+---@field close string 关闭面板键
+---@field switch_model string 切换模型键
+---@field switch_mode string 切换模式键
+---@field switch_effort string 切换思考强度键
+---@field sessions string 切换历史会话键
+---@field fork string 分叉当前会话键
+---@field new_session string 新建会话键
+
+---@class AgyConfig
+---@field cmd string agy 可执行文件名称或绝对路径
+---@field args string[] 启动 ACP 服务的命令行参数
+---@field env table<string, string>|nil 透传给子进程的环境变量
+---@field stderr_max_lines integer 内存中保留的 stderr 诊断日志最大行数
+---@field auto_checktime boolean fs/write_text_file 落盘后是否自动刷新已打开干净 Buffer
+---@field ui AgyUiConfig
+---@field keymaps AgyKeymapConfig
+
+---@type AgyConfig
+M.defaults = {
+	cmd = "agy",
+	args = { "acp", "--process-per-session" },
+	env = nil,
+	stderr_max_lines = 500,
+	auto_checktime = true,
+	ui = {
+		position = "right",
+		width = 0.42,
+		input_height = 5,
+		show_thoughts = true,
+		flush_interval_ms = 16,
+	},
+	keymaps = {
+		send = "<CR>",
+		send_insert = "<C-s>",
+		cancel = "<C-c>",
+		close = "q",
+		switch_model = "gm",
+		switch_mode = "gM",
+		switch_effort = "gt",
+		sessions = "gs",
+		fork = "gf",
+		new_session = "gn",
+	},
+}
+
+---@type AgyConfig
+local current = vim.deepcopy(M.defaults)
+
+---@param cfg AgyConfig
+local function validate(cfg)
+	assert(type(cfg.cmd) == "string" and cfg.cmd ~= "", "agy.config: `cmd` must be a non-empty string")
+	assert(type(cfg.args) == "table", "agy.config: `args` must be a string list")
+	assert(
+		type(cfg.stderr_max_lines) == "number" and cfg.stderr_max_lines >= 10,
+		"agy.config: `stderr_max_lines` must be >= 10"
+	)
+	assert(
+		cfg.ui.position == "right" or cfg.ui.position == "left",
+		"agy.config: `ui.position` must be 'right' or 'left'"
+	)
+	assert(type(cfg.ui.width) == "number" and cfg.ui.width > 0, "agy.config: `ui.width` must be > 0")
+	assert(
+		type(cfg.ui.input_height) == "number" and cfg.ui.input_height >= 2,
+		"agy.config: `ui.input_height` must be >= 2"
+	)
+	assert(
+		type(cfg.ui.flush_interval_ms) == "number" and cfg.ui.flush_interval_ms >= 0,
+		"agy.config: `ui.flush_interval_ms` must be >= 0"
+	)
+end
+
+---@param user_opts table|nil
+---@return AgyConfig
+function M.setup(user_opts)
+	local merged = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), user_opts or {})
+	validate(merged)
+	current = merged
+	return current
+end
+
+---@return AgyConfig
+function M.get()
+	return current
+end
+
+return M

@@ -1,0 +1,70 @@
+*agy.txt*	Native Google Antigravity (ACP) client for Neovim 0.11+
+
+==============================================================================
+CONTENTS                                                      *agy-contents*
+
+    1. Introduction ............................ |agy-introduction|
+    2. Commands ................................ |agy-commands|
+    3. Configuration ........................... |agy-configuration|
+    4. Keymaps in Chat Window .................. |agy-keymaps|
+
+==============================================================================
+1. INTRODUCTION                                           *agy-introduction*
+
+`agy.nvim` connects Neovim directly to `agy acp` (Antigravity CLI's Agent
+Client Protocol server) over stdio NDJSON without external runtime layers.
+
+==============================================================================
+2. COMMANDS                                                   *agy-commands*
+
+:AgyToggle              Toggle the AGY chat and prompt sidebar.
+:AgyOpen                Open and focus the AGY prompt window.
+:AgyClose               Close the AGY sidebar windows.
+:AgySend [prompt]       Attach current buffer (or visual selection range) as
+                        context; if [prompt] is given, submit immediately.
+:AgyDiag[!] [prompt]    Send LSP diagnostics for current buffer (or current
+                        line with `!`) to AGY.
+:AgySessions            Pick and load a saved AGY CLI session.
+:AgyNew                 Start a new AGY session.
+:AgyFork                Fork the active AGY session.
+:AgyModel               Switch active model (`model` config option).
+:AgyMode                Switch execution mode (`default`/`accept-edits`/
+                        `auto`/`plan`).
+:AgyEffort              Switch thinking level (`thought_level`).
+:AgyCancel              Cancel the active turn and pending permissions.
+:AgyLog                 Open a scratch split with `agy acp` stderr logs.
+
+==============================================================================
+3. CONFIGURATION                                         *agy-configuration*
+
+>lua
+    require("agy").setup({
+        cmd = "agy",
+        args = { "acp", "--process-per-session" },
+        auto_checktime = true,
+        ui = {
+            position = "right",
+            width = 0.42,
+            input_height = 5,
+            show_thoughts = true,
+            flush_interval_ms = 16,
+        },
+    })
+<
+
+==============================================================================
+4. KEYMAPS IN CHAT WINDOW                                     *agy-keymaps*
+
+`q`         Close AGY panel
+`<C-c>`     Cancel active turn
+`gm`        Switch model
+`gM`        Switch mode
+`gt`        Switch thinking level
+`gs`        Load saved session
+`gf`        Fork active session
+`gn`        New session
+`<CR>`      Send prompt (in prompt buffer Normal mode)
+`<C-s>`     Send prompt (in prompt buffer Insert mode)
+`<C-x><C-o>` Complete CLI slash commands (in prompt buffer)
+
+vim:tw=78:ts=8:ft=help:norl:

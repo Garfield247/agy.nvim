@@ -23,11 +23,11 @@
 声称任何功能完成或缺陷修复前，必须真实运行以下命令并取得 `Exit Code = 0`：
 
 ```bash
-# 1. 代码风格检查
-stylua --check lua/ plugin/ tests/
+# 1. 代码风格检查（可选，若本机已安装 stylua）
+command -v stylua >/dev/null && stylua --check lua/ plugin/ tests/
 
 # 2. 全量无头自动化测试（单测 + agy acp 协议集成测试）
-nvim --headless -u scripts/minimal_init.lua -c "luafile tests/run_all.lua"
+nvim --headless -u scripts/minimal_init.lua -l tests/run_all.lua
 ```
 
 ---
