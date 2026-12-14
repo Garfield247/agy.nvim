@@ -20,11 +20,23 @@ local function ensure_runtime()
 	local chat_mod = require("agy.ui.chat")
 	local permission = require("agy.ui.permission")
 	local picker = require("agy.ui.picker")
+	local select_ui = require("agy.ui.select")
 
 	local sess = session_mod.new({
 		cwd = (vim.uv or vim.loop).cwd(),
 		broker_hooks = {
 			prompt_permission = permission.prompt,
+			confirm_overwrite = function(target_path, decide)
+				select_ui.open({
+					"Overwrite unsaved buffer and write to disk",
+					"Reject write (keep local unsaved edits)",
+				}, {
+					prompt = string.format(" Unsaved changes in %s", vim.fn.fnamemodify(target_path, ":t")),
+					filterable = false,
+				}, function(_, idx)
+					decide(idx == 1)
+				end)
+			end,
 		},
 	})
 

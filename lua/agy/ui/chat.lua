@@ -2,6 +2,7 @@
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
 local mentions = require("agy.mentions")
+local select_ui = require("agy.ui.select")
 local status = require("agy.ui.status")
 
 local M = {}
@@ -587,8 +588,9 @@ function ChatUI:pick_file_attachment()
 		return
 	end
 
-	vim.ui.select(candidates, {
-		prompt = "AGY Attach File Context:",
+	select_ui.open(candidates, {
+		prompt = "󰈙 AGY Attach File Context",
+		filterable = true,
 		format_item = function(item)
 			return item.label
 		end,

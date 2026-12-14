@@ -1,4 +1,6 @@
--- 交互式选择器：复用 vim.ui.select 自动兼容 fzf-lua / snacks.nvim / 原生选择框
+-- 交互式选择器：内置居中圆角浮窗选择器（支持 1-9 直选、j/k 移动与 / 过滤）
+local select_ui = require("agy.ui.select")
+
 local M = {}
 
 ---@param session AgySession
@@ -17,8 +19,19 @@ function M.pick_config_option(session, config_id, title, on_done)
 			return
 		end
 
-		vim.ui.select(opt.options, {
-			prompt = "AGY " .. title .. ":",
+		local initial_idx = 1
+		for i, item in ipairs(opt.options) do
+			if item.value == opt.currentValue then
+				initial_idx = i
+				break
+			end
+		end
+
+		local icon = config_id == "model" and "󰧑 " or (config_id == "thought_level" and "⚡ " or "󰒓 ")
+		select_ui.open(opt.options, {
+			prompt = icon .. "AGY " .. title,
+			initial_index = initial_idx,
+			filterable = #opt.options > 8,
 			format_item = function(item)
 				local active = item.value == opt.currentValue and "● " or "  "
 				local desc = item.description and (" — " .. item.description) or ""
@@ -68,9 +81,10 @@ function M.pick_session(session, action, on_done)
 			return tostring(a.updatedAt or "") > tostring(b.updatedAt or "")
 		end)
 
-		local prompt = mode == "fork" and "AGY Fork Session:" or "AGY Load Session:"
-		vim.ui.select(sessions, {
+		local prompt = mode == "fork" and "󰘬 AGY Fork Session" or "󰋚 AGY Load Session"
+		select_ui.open(sessions, {
 			prompt = prompt,
+			filterable = true,
 			format_item = function(item)
 				local mark = item.cwd == cwd and "★ " or "  "
 				local title = (item.title and item.title ~= "") and item.title or item.sessionId

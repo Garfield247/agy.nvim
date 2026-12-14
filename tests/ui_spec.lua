@@ -2,6 +2,7 @@ local h = require("helpers")
 local chat_mod = require("agy.ui.chat")
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
+local select_ui = require("agy.ui.select")
 local session_mod = require("agy.session")
 local status = require("agy.ui.status")
 
@@ -108,6 +109,29 @@ h.run_suite("ui_spec", {
 			h.assert_true(not ui:is_open(), "chat window should be closed")
 			h.assert_eq(origin_win, vim.api.nvim_get_current_win(), "focus must return to original window on close")
 			config.setup({})
+		end,
+	},
+	{
+		"select_ui_handles_empty_and_headless_fallback",
+		function()
+			local empty_called = false
+			select_ui.open({}, { prompt = "Empty" }, function(item, idx)
+				empty_called = true
+				h.assert_eq(nil, item)
+				h.assert_eq(nil, idx)
+			end)
+			h.assert_true(empty_called, "empty list must immediately callback nil")
+
+			local orig_select = vim.ui.select
+			local picked_item = nil
+			vim.ui.select = function(items, _, cb)
+				cb(items[2], 2)
+			end
+			select_ui.open({ "a", "b" }, { prompt = "Model" }, function(item, idx)
+				picked_item = { item, idx }
+			end)
+			vim.ui.select = orig_select
+			h.assert_eq({ "b", 2 }, picked_item)
 		end,
 	},
 })
