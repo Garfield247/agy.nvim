@@ -1,0 +1,122 @@
+local h = require("helpers")
+local chat_mod = require("agy.ui.chat")
+local config = require("agy.config")
+local mentions = require("agy.mentions")
+local session_mod = require("agy.session")
+
+h.run_suite("mentions_spec", {
+	{
+		"slash_local_routing_and_server_merge",
+		function()
+			h.assert_eq("switch_model", mentions.match_local_command("/model").action)
+			h.assert_eq("new_session", mentions.match_local_command("  /clear  ").action)
+			-- 故障证伪用例：服务端技能/指令如 /plan 或带参数的 /code-review 绝不能被本地拦截
+			h.assert_eq(nil, mentions.match_local_command("/plan"))
+			h.assert_eq(nil, mentions.match_local_command("/code-review src/main.go"))
+
+			local items = mentions.complete_slash("/cr", {
+				{ name = "code-review", description = "Review code" },
+				{ name = "compact", description = "Compact chat" },
+			})
+			local has_code_review = false
+			for _, it in ipairs(items) do
+				if it.abbr == "/code-review" then
+					has_code_review = true
+				end
+			end
+			h.assert_true(has_code_review, "fuzzy /cr should match /code-review")
+		end,
+	},
+	{
+		"at_fuzzy_completion_and_resolution_of_files_buffer_diag_rules",
+		function()
+			mentions.clear_cache()
+			local dir = vim.fn.tempname()
+			vim.fn.mkdir(dir .. "/src", "p")
+			local file_path = dir .. "/src/demo.lua"
+			local f = assert(io.open(file_path, "wb"))
+			f:write("local x = 1\nlocal y = 2\nlocal z = 3\nreturn x + y + z\n")
+			f:close()
+			local rule_path = dir .. "/AGENTS.md"
+			local rf = assert(io.open(rule_path, "wb"))
+			rf:write("# Project Rules\n")
+			rf:close()
+
+			-- 测试 @ 补全能找到相对路径文件、目录与 rules
+			local at_items = mentions.complete_at("@dm", dir)
+			local found_demo = false
+			for _, it in ipairs(at_items) do
+				if it.abbr == "@src/demo.lua" then
+					found_demo = true
+				end
+			end
+			h.assert_true(found_demo, "fuzzy @dm should match @src/demo.lua")
+
+			local rule_items = mentions.complete_at("@rules:", dir)
+			h.assert_true(#rule_items >= 1 and rule_items[1].abbr == "@rules:AGENTS.md", "should discover AGENTS.md")
+
+			-- 准备带诊断的源码 Buffer
+			local src_buf = vim.api.nvim_create_buf(false, true)
+			vim.bo[src_buf].filetype = "python"
+			vim.api.nvim_buf_set_lines(src_buf, 0, -1, false, { "def f():", "    return bad_var" })
+			local ns = vim.api.nvim_create_namespace("agy_mentions_diag")
+			vim.diagnostic.set(ns, src_buf, {
+				{ lnum = 1, col = 11, severity = vim.diagnostic.severity.ERROR, message = "undefined name" },
+			})
+
+			-- 测试组合解析：文件行区间 + 目录 + rules + diagnostics + 邮箱忽略 + 未知引用不报错
+			local prompt_txt = "Check @src/demo.lua#L2-L3, @src/, @rules:AGENTS.md, @diagnostics, mail a@b.com and @unknown_sym"
+			local blocks, tags = mentions.resolve_mentions(prompt_txt, { cwd = dir, prev_buf = src_buf })
+
+			h.assert_true(#blocks >= 5, "expected file, dir, rule, and 2 diagnostic blocks")
+			h.assert_eq("resource", blocks[1].type)
+			h.assert_eq("local y = 2\nlocal z = 3", blocks[1].resource.text)
+			h.assert_contains("#L2-L3", blocks[1].resource.uri)
+			h.assert_contains("Referenced directory", blocks[2].text)
+			h.assert_contains("# Project Rules", blocks[3].resource.text)
+			h.assert_contains("undefined name", blocks[4].text)
+			h.assert_true(vim.tbl_contains(tags, "@src/demo.lua#L2-L3"))
+
+			vim.diagnostic.reset(ns, src_buf)
+			vim.api.nvim_buf_delete(src_buf, { force = true })
+			vim.fn.delete(dir, "rf")
+		end,
+	},
+	{
+		"chat_submit_intercepts_local_slash_and_resolves_at_mentions",
+		function()
+			config.setup({ ui = { auto_warmup = false } })
+			local sess = session_mod.new({ cwd = "/Users/garfield/Documents/code/agy.nvim" })
+			local prompted_payload = nil
+			sess.prompt = function(_, blocks, display_text)
+				prompted_payload = { blocks = blocks, display = display_text }
+			end
+
+			local model_triggered = false
+			local ui = chat_mod.new(sess, {
+				switch_model = function()
+					model_triggered = true
+				end,
+			})
+			ui:open(true)
+
+			-- 1. 输入 /model 应触发本地切换器，不发给大模型
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "/model" })
+			ui:submit_input()
+			h.assert_true(model_triggered, "/model must invoke local switch_model handler")
+			h.assert_eq(nil, prompted_payload)
+
+			-- 2. 输入 @lua/agy/config.lua 应自动解析出 resource 块并随 prompt 提交
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "Review @lua/agy/config.lua#L1-L5 please" })
+			ui:submit_input()
+			h.assert_true(prompted_payload ~= nil, "prompt should be dispatched")
+			h.assert_eq(2, #prompted_payload.blocks)
+			h.assert_eq("text", prompted_payload.blocks[1].type)
+			h.assert_eq("resource", prompted_payload.blocks[2].type)
+			h.assert_contains("AgyUiConfig", prompted_payload.blocks[2].resource.text)
+
+			ui:close()
+			config.setup({})
+		end,
+	},
+})

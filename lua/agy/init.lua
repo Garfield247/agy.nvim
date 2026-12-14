@@ -66,6 +66,12 @@ local function ensure_runtime()
 				end
 			end)
 		end,
+		cancel = function()
+			sess:cancel()
+		end,
+		show_log = function()
+			M.show_log()
+		end,
 	})
 
 	active_session = sess

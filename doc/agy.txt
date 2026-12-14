@@ -69,6 +69,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `gn`        New session
 `<CR>`      Send prompt (in prompt buffer Normal mode)
 `<C-s>`     Send prompt (in prompt buffer Insert mode)
+`/`         Auto-complete CLI commands, local actions (`/model`, `/new`, ...), and skills
+`@`         Auto-complete and embed `@file`, `@file#L10-L20`, `@dir/`, `@buffer`, `@diagnostics`, `@rules:*`
 `<C-p>/<C-n>` Cycle prompt history (or navigate completion menu when visible)
 `<1-9>/y/n` Approve/deny in floating permission dialog (`<Esc>` cancels)
 

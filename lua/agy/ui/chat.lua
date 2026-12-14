@@ -1,6 +1,7 @@
 -- 双窗流式 Chat UI：Extmark 高亮渲染、思考折叠、动态 Spinner、自适应高度输入窗与斜杠自动补全
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
+local mentions = require("agy.mentions")
 local status = require("agy.ui.status")
 
 local M = {}
@@ -27,6 +28,7 @@ local TOOL_STYLE = {
 ---@field chat_win integer|nil
 ---@field input_win integer|nil
 ---@field prev_win integer|nil
+---@field prev_buf integer|nil
 ---@field flush_timer uv_timer_t|nil
 ---@field spinner_timer uv_timer_t|nil
 ---@field spinner_idx integer
@@ -339,7 +341,7 @@ function ChatUI:_setup_input_autocmds(buf)
 		end,
 	})
 
-	-- 在行首输入 / 时自动触发斜杠命令补全弹窗（无需手工按 <C-x><C-o>）
+	-- 在行首输入 / 或空白/行首输入 @ 时自动触发补全弹窗（无需手工按 <C-x><C-o>）
 	vim.api.nvim_create_autocmd("TextChangedI", {
 		group = group,
 		buffer = buf,
@@ -347,25 +349,60 @@ function ChatUI:_setup_input_autocmds(buf)
 			if vim.fn.pumvisible() == 1 then
 				return
 			end
-			local cmds = self.session.available_commands
-			if not cmds or #cmds == 0 then
-				return
-			end
 			local line = vim.api.nvim_get_current_line()
 			local col = vim.api.nvim_win_get_cursor(0)[2]
 			local prefix = line:sub(1, col)
+
 			local slash = prefix:match("^%s*()/%S*$")
 			if slash then
-				local items = M.complete_slash_commands(0, prefix:sub(slash))
-				if type(items) == "table" and #items > 0 then
+				local items = mentions.complete_slash(prefix:sub(slash), self.session.available_commands)
+				if #items > 0 then
 					vim.fn.complete(slash, items)
 				end
+				return
+			end
+
+			local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
+			if at_pos then
+				local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
+				if #items > 0 then
+					vim.fn.complete(at_pos, items)
+				end
+			end
+		end,
+	})
+
+	-- 选中 @dir/ 目录后继续保留弹窗展开子路径
+	vim.api.nvim_create_autocmd("CompleteDone", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			if vim.fn.mode() ~= "i" then
+				return
+			end
+			local item = vim.v.completed_item
+			if type(item) == "table" and type(item.word) == "string" and item.word:match("^@.*/$") then
+				vim.schedule(function()
+					if vim.fn.mode() ~= "i" or vim.fn.pumvisible() == 1 then
+						return
+					end
+					local line = vim.api.nvim_get_current_line()
+					local col = vim.api.nvim_win_get_cursor(0)[2]
+					local prefix = line:sub(1, col)
+					local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
+					if at_pos then
+						local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
+						if #items > 0 then
+							vim.fn.complete(at_pos, items)
+						end
+					end
+				end)
 			end
 		end,
 	})
 end
 
---- 根据输入内容自动伸缩输入窗高度并绘制空态 Placeholder 虚拟提示
+--- 根据输入内容自动伸缩输入窗高度、绘制 Placeholder 与 @ / / 行内高亮
 ---@param self AgyChatUI
 function ChatUI:_refresh_input_decorations()
 	if not self.input_buf or not vim.api.nvim_buf_is_valid(self.input_buf) then
@@ -378,10 +415,37 @@ function ChatUI:_refresh_input_decorations()
 	if is_empty then
 		vim.api.nvim_buf_set_extmark(self.input_buf, input_ns, 0, 0, {
 			virt_text = {
-				{ "Ask Antigravity... (/ cmd · ga/<C-g> attach · <C-s>/<CR> send)", "AgyPlaceholder" },
+				{ "Ask Antigravity... (/ cmd · @ file/buffer/rules · <C-s>/<CR> send)", "AgyPlaceholder" },
 			},
 			virt_text_pos = "overlay",
 		})
+	else
+		for idx, l in ipairs(lines) do
+			local row = idx - 1
+			if idx == 1 then
+				local s_start, s_end = l:find("^%s*/[%w_%-]+")
+				if s_start and s_end then
+					vim.api.nvim_buf_set_extmark(self.input_buf, input_ns, row, s_start - 1, {
+						end_col = s_end,
+						hl_group = "AgySlashCmd",
+					})
+				end
+			end
+			local scan_pos = 1
+			while true do
+				local m_start, m_end = l:find("@[^%s]+", scan_pos)
+				if not m_start then
+					break
+				end
+				if m_start == 1 or l:sub(m_start - 1, m_start - 1):match("%s") then
+					vim.api.nvim_buf_set_extmark(self.input_buf, input_ns, row, m_start - 1, {
+						end_col = m_end,
+						hl_group = "AgyMention",
+					})
+				end
+				scan_pos = m_end + 1
+			end
+		end
 	end
 
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
@@ -671,9 +735,13 @@ function ChatUI:open(focus_input)
 		return
 	end
 
-	-- 记录打开前的源码窗口，关闭面板后自动交还焦点
+	-- 记录打开前的源码窗口与源码 Buffer，关闭面板后自动交还焦点，并供 @buffer/@diagnostics 解析
 	local caller_win = vim.api.nvim_get_current_win()
 	self.prev_win = caller_win
+	local caller_buf = vim.api.nvim_win_get_buf(caller_win)
+	if vim.api.nvim_buf_is_valid(caller_buf) and vim.bo[caller_buf].buftype == "" then
+		self.prev_buf = caller_buf
+	end
 
 	self:_ensure_buffers()
 	local cfg = config.get().ui
@@ -789,14 +857,47 @@ function ChatUI:submit_input()
 		return
 	end
 
+	-- 客户端本地快捷指令（如 /model、/new、/fork）直接在本地路由执行，不消耗大模型轮次
+	local local_cmd = mentions.match_local_command(text)
+	if local_cmd and #self.staged_attachments == 0 then
+		if self.input_buf and vim.api.nvim_buf_is_valid(self.input_buf) then
+			vim.api.nvim_buf_set_lines(self.input_buf, 0, -1, false, { "" })
+			self:_refresh_input_decorations()
+		end
+		self:run_action(local_cmd.action)
+		return
+	end
+
 	if text ~= "" and self.prompt_history[#self.prompt_history] ~= text then
 		table.insert(self.prompt_history, text)
 	end
 	self.history_cursor = 0
 	self.draft_backup = ""
 
+	-- 解析正文中内联的 @file / @buffer / @diagnostics / @rules:* 为标准 ACP resource 块
+	local mention_blocks, mention_tags = mentions.resolve_mentions(text, {
+		cwd = self.session.cwd,
+		prev_buf = self.prev_buf,
+	})
+	local all_attachments = {}
+	for _, b in ipairs(self.staged_attachments) do
+		table.insert(all_attachments, b)
+	end
+	for _, b in ipairs(mention_blocks) do
+		table.insert(all_attachments, b)
+	end
+	local all_tags = {}
+	for _, t in ipairs(self.staged_tags) do
+		table.insert(all_tags, t)
+	end
+	for _, t in ipairs(mention_tags) do
+		if not vim.tbl_contains(all_tags, t) then
+			table.insert(all_tags, t)
+		end
+	end
+
 	local context = require("agy.context")
-	local blocks, display_text = context.build_prompt(text, self.staged_attachments, self.staged_tags)
+	local blocks, display_text = context.build_prompt(text, all_attachments, all_tags)
 	self.staged_attachments = {}
 	self.staged_tags = {}
 
@@ -811,7 +912,7 @@ end
 ---@type AgyChatUI|nil
 local active_ui_instance = nil
 
---- 斜杠命令补全回调（供输入窗 omnifunc 及行首自动补全调用）
+--- 斜杠与 @ 引用补全回调（支持输入窗内手工 <C-x><C-o> 或自动补全调用）
 ---@param findstart integer
 ---@param base string
 ---@return integer|table[]
@@ -820,22 +921,19 @@ function M.complete_slash_commands(findstart, base)
 		local line = vim.api.nvim_get_current_line()
 		local col = vim.api.nvim_win_get_cursor(0)[2]
 		local prefix = line:sub(1, col)
-		local slash = prefix:match("()/%S*$")
-		return slash and (slash - 1) or -3
-	end
-	local items = {}
-	local cmds = active_ui_instance and active_ui_instance.session.available_commands or {}
-	local q = base:gsub("^/", "")
-	for _, cmd in ipairs(cmds) do
-		if type(cmd.name) == "string" and (q == "" or cmd.name:find(q, 1, true) == 1) then
-			table.insert(items, {
-				word = "/" .. cmd.name .. " ",
-				abbr = "/" .. cmd.name,
-				menu = tostring(cmd.description or ""),
-			})
+		local slash = prefix:match("^%s*()/%S*$")
+		if slash then
+			return slash - 1
 		end
+		local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
+		return at_pos and (at_pos - 1) or -3
 	end
-	return items
+	if base:sub(1, 1) == "@" then
+		local cwd = active_ui_instance and active_ui_instance.session.cwd or uv.cwd()
+		return mentions.complete_at(base, cwd)
+	end
+	local cmds = active_ui_instance and active_ui_instance.session.available_commands or {}
+	return mentions.complete_slash(base, cmds)
 end
 
 ---@param session AgySession
@@ -849,6 +947,7 @@ function M.new(session, handlers)
 		chat_win = nil,
 		input_win = nil,
 		prev_win = nil,
+		prev_buf = nil,
 		flush_timer = nil,
 		spinner_timer = nil,
 		spinner_idx = 1,

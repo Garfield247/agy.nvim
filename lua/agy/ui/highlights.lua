@@ -25,6 +25,8 @@ function M.apply()
 	hl("AgySeparator", { fg = "#45475a" })
 	hl("AgyPlaceholder", { fg = "#6c7086", italic = true })
 	hl("AgyGenerating", { fg = "#f9e2af", italic = true })
+	hl("AgyMention", { fg = "#89dceb", bold = true })
+	hl("AgySlashCmd", { fg = "#cba6f7", bold = true })
 
 	hl("AgyWinbarTitle", { fg = "#cdd6f4", bg = "#1e1e2e", bold = true })
 	hl("AgyWinbarBadgeIdle", { fg = "#1e1e2e", bg = "#9399b2", bold = true })
