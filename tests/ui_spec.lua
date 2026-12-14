@@ -73,6 +73,14 @@ h.run_suite("ui_spec", {
 			h.assert_true(ui:is_open(), "chat window should be open")
 			h.assert_true(vim.api.nvim_buf_is_valid(ui.chat_buf), "chat_buf valid")
 
+			-- 外部插件隔离断言：必须禁用 blink.cmp/snacks/cursorword/autopairs 与 statuscolumn
+			h.assert_eq(false, vim.b[ui.input_buf].completion, "blink.cmp must be disabled in input_buf")
+			h.assert_eq(false, vim.b[ui.input_buf].snacks_indent, "snacks_indent disabled")
+			h.assert_eq(false, vim.b[ui.input_buf].snacks_words, "snacks_words disabled")
+			h.assert_eq(false, vim.b[ui.input_buf].autopairs_enabled, "autopairs disabled")
+			h.assert_eq("agy_prompt", vim.bo[ui.input_buf].filetype)
+			h.assert_eq("", vim.wo[ui.input_win].statuscolumn)
+
 			-- 测试输入历史导航与自适应高度
 			ui.prompt_history = { "first question", "second\nmultiline\nquestion\nline4" }
 			ui:navigate_history(-1)
@@ -83,7 +91,17 @@ h.run_suite("ui_spec", {
 			ui:navigate_history(-1)
 			h.assert_eq({ "first question" }, vim.api.nvim_buf_get_lines(ui.input_buf, 0, -1, false))
 
+			-- 单窗口关闭联动断言：手动关闭 chat_win 时伴生 input_win 必须同步退出
+			local iwin = ui.input_win
+			vim.api.nvim_win_close(ui.chat_win, true)
+			h.wait_until(function()
+				return not vim.api.nvim_win_is_valid(iwin)
+			end, 1000)
+			h.assert_true(not ui:is_open(), "paired window must close automatically")
+			h.assert_eq(origin_win, vim.api.nvim_get_current_win(), "focus must return to original window on close")
+
 			-- 故障证伪用例：用户外部强杀 Buffer 后触发异步刷新不能抛错崩溃
+			ui:open(true)
 			vim.api.nvim_buf_delete(ui.chat_buf, { force = true })
 			ui:flush_render()
 			ui:close()

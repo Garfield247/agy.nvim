@@ -58,7 +58,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `q`         Close AGY panel and restore focus to previous window
 `<Tab>`     Switch focus between chat and prompt windows
 `zt`        Toggle folding/expanding thinking blocks
-`ga`        Attach workspace file or open buffer as context (`<C-g>` in Insert)
+`<C-g>`     Attach workspace file or open buffer as context (Normal & Insert)
 `gx`        Clear staged context attachments
 `<C-c>`     Cancel active turn
 `gm`        Switch model

@@ -95,7 +95,7 @@ function M.render_turns(session, opts)
 		push("Ready. Write a prompt below or run `:AgySend` from any code buffer.", "AgyThoughtText")
 		push("", nil)
 		push("  gm Model · gM Mode · gt Thinking · gs Sessions · gf Fork · gn New", "AgyPlaceholder")
-		push("  zt Fold Thinking · ga Attach File · gx Clear Attach · <Tab> Switch Pane", "AgyPlaceholder")
+		push("  zt Fold Thinking · <C-g> Attach File · gx Clear Attach · <Tab> Switch Pane", "AgyPlaceholder")
 		return lines, marks
 	end
 
@@ -172,15 +172,35 @@ local function create_named_scratch_buf(name)
 	return buf
 end
 
+---@param buf integer
+---@param is_input boolean
+local function isolate_buffer_from_external_plugins(buf, is_input)
+	vim.bo[buf].buflisted = false
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "hide"
+	vim.bo[buf].swapfile = false
+
+	-- 彻底屏蔽外部补全/高亮/缩进插件在交互面板内的干扰（避免与 /、@ 原生弹窗抢占菜单与按键）
+	vim.b[buf].completion = false
+	vim.b[buf].cmp_enabled = false
+	vim.b[buf].snacks_indent = false
+	vim.b[buf].snacks_words = false
+	vim.b[buf].minicursorword_disable = true
+	if is_input then
+		vim.b[buf].autopairs_enabled = false
+		pcall(function()
+			vim.bo[buf].completeopt = "menu,menuone,noinsert"
+		end)
+	end
+end
+
 ---@param self AgyChatUI
 function ChatUI:_ensure_buffers()
 	highlights.setup()
 
 	if not self.chat_buf or not vim.api.nvim_buf_is_valid(self.chat_buf) then
 		local buf = create_named_scratch_buf("agy://chat")
-		vim.bo[buf].buftype = "nofile"
-		vim.bo[buf].bufhidden = "hide"
-		vim.bo[buf].swapfile = false
+		isolate_buffer_from_external_plugins(buf, false)
 		vim.bo[buf].filetype = "markdown"
 		vim.bo[buf].modifiable = false
 		self.chat_buf = buf
@@ -189,10 +209,8 @@ function ChatUI:_ensure_buffers()
 
 	if not self.input_buf or not vim.api.nvim_buf_is_valid(self.input_buf) then
 		local ibuf = create_named_scratch_buf("agy://prompt")
-		vim.bo[ibuf].buftype = "nofile"
-		vim.bo[ibuf].bufhidden = "hide"
-		vim.bo[ibuf].swapfile = false
-		vim.bo[ibuf].filetype = "markdown"
+		isolate_buffer_from_external_plugins(ibuf, true)
+		vim.bo[ibuf].filetype = "agy_prompt"
 		self.input_buf = ibuf
 		self:_bind_input_keymaps(ibuf)
 		self:_setup_input_autocmds(ibuf)
@@ -211,6 +229,10 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map(km.close, function()
 		self:close()
 	end, "关闭 AGY 面板")
+	map("Q", function()
+		self:close()
+	end, "关闭 AGY 面板")
+	map("S", "<nop>", "禁用只读对话窗保存")
 	map(km.cancel, function()
 		self.session:cancel()
 	end, "中断 AGY 当前轮次")
@@ -286,6 +308,12 @@ function ChatUI:_bind_input_keymaps(buf)
 	map("n", km.close, function()
 		self:close()
 	end, "关闭 AGY 面板")
+	map("n", "Q", function()
+		self:close()
+	end, "关闭 AGY 面板")
+	map("n", "S", function()
+		self:submit_input()
+	end, "发送 Prompt 至 AGY")
 	map("n", km.switch_pane, function()
 		self:switch_pane()
 	end, "切换至对话窗")
@@ -299,6 +327,25 @@ function ChatUI:_bind_input_keymaps(buf)
 	map("n", km.clear_attachments, function()
 		self:clear_attachments()
 	end, "清空暂存附件")
+
+	-- 对齐补全弹窗按键习惯（<C-j>/<C-k>/<Tab>/<CR> 在弹窗开启时无缝选词确认）
+	vim.keymap.set("i", "<C-j>", function()
+		return vim.fn.pumvisible() == 1 and "<C-n>" or "<C-j>"
+	end, { buffer = buf, expr = true, silent = true, desc = "补全下一项" })
+	vim.keymap.set("i", "<C-k>", function()
+		return vim.fn.pumvisible() == 1 and "<C-p>" or "<C-k>"
+	end, { buffer = buf, expr = true, silent = true, desc = "补全上一项" })
+	vim.keymap.set("i", "<Tab>", function()
+		return vim.fn.pumvisible() == 1 and "<C-n>" or "<Tab>"
+	end, { buffer = buf, expr = true, silent = true, desc = "补全下一项" })
+	vim.keymap.set("i", "<S-Tab>", function()
+		return vim.fn.pumvisible() == 1 and "<C-p>" or "<S-Tab>"
+	end, { buffer = buf, expr = true, silent = true, desc = "补全上一项" })
+	if not cfg.ui.submit_on_enter_insert then
+		vim.keymap.set("i", "<CR>", function()
+			return vim.fn.pumvisible() == 1 and "<C-y>" or "<CR>"
+		end, { buffer = buf, expr = true, silent = true, desc = "确认补全或换行" })
+	end
 
 	-- 历史 Prompt 上下回溯（Insert 模式下若补全弹窗开启则让渡给弹窗上下选择）
 	vim.keymap.set("n", "<C-p>", function()
@@ -758,6 +805,10 @@ function ChatUI:open(focus_input)
 	vim.wo[cwin].number = false
 	vim.wo[cwin].relativenumber = false
 	vim.wo[cwin].signcolumn = "no"
+	vim.wo[cwin].foldcolumn = "0"
+	vim.wo[cwin].statuscolumn = ""
+	vim.wo[cwin].spell = false
+	vim.wo[cwin].list = false
 	vim.wo[cwin].conceallevel = 2
 	vim.wo[cwin].winfixwidth = true
 	vim.wo[cwin].cursorline = false
@@ -772,8 +823,28 @@ function ChatUI:open(focus_input)
 	vim.wo[iwin].number = false
 	vim.wo[iwin].relativenumber = false
 	vim.wo[iwin].signcolumn = "no"
+	vim.wo[iwin].foldcolumn = "0"
+	vim.wo[iwin].statuscolumn = ""
+	vim.wo[iwin].spell = false
+	vim.wo[iwin].list = false
 	vim.wo[iwin].winfixheight = true
 	self.input_win = iwin
+
+	-- 任一伴生窗口被用户直接 :q / Q 关闭时，自动同步清理另一窗口防止半残布局
+	local win_group = vim.api.nvim_create_augroup("AgyWinPair_" .. tostring(cwin), { clear = true })
+	vim.api.nvim_create_autocmd("WinClosed", {
+		group = win_group,
+		pattern = { tostring(cwin), tostring(iwin) },
+		once = true,
+		callback = function()
+			vim.schedule(function()
+				if self.closing then
+					return
+				end
+				self:close()
+			end)
+		end,
+	})
 
 	self:flush_render()
 	self:_refresh_input_decorations()
@@ -790,6 +861,10 @@ function ChatUI:open(focus_input)
 end
 
 function ChatUI:close()
+	if self.closing then
+		return
+	end
+	self.closing = true
 	self:_stop_spinner()
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
 		pcall(vim.api.nvim_win_close, self.input_win, true)
@@ -804,6 +879,7 @@ function ChatUI:close()
 		pcall(vim.api.nvim_set_current_win, self.prev_win)
 	end
 	self.prev_win = nil
+	self.closing = false
 end
 
 function ChatUI:toggle()
