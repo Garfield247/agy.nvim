@@ -1,4 +1,5 @@
 local h = require("helpers")
+local config = require("agy.config")
 local session_mod = require("agy.session")
 
 local mock_stream_py = [[
@@ -72,6 +73,7 @@ h.run_suite("session_e2e_spec", {
 	{
 		"mock_fsm_streaming_tool_permission_and_usage_aggregation",
 		function()
+			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false }, preferences = { persist = false } })
 			local phases = {}
 			local sess = session_mod.new({
 				cwd = vim.uv.cwd(),
@@ -128,6 +130,7 @@ h.run_suite("session_e2e_spec", {
 
 			sess:shutdown()
 			h.assert_eq("IDLE", sess.phase)
+			config.setup({})
 		end,
 	},
 	{
@@ -137,6 +140,7 @@ h.run_suite("session_e2e_spec", {
 				io.write("[SKIP] real_agy_acp: agy binary not in PATH\n")
 				return
 			end
+			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false }, preferences = { persist = false } })
 
 			local sess = session_mod.new({
 				cwd = "/Users/garfield/.config/nvim",
@@ -186,6 +190,7 @@ h.run_suite("session_e2e_spec", {
 				return close_done
 			end, 5000)
 			sess:shutdown()
+			config.setup({})
 		end,
 	},
 })

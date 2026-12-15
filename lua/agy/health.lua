@@ -1,6 +1,7 @@
 -- `:checkhealth agy` 运行环境、CLI 依赖与持久化目录健康检查
 local config = require("agy.config")
 local history = require("agy.history")
+local prefs = require("agy.prefs")
 
 local M = {}
 
@@ -44,13 +45,17 @@ function M.check()
 		h.warn("`rg` (ripgrep) not found; falling back to `globpath()` (slower in large repos)")
 	end
 
-	-- 4. 历史记录持久化目录权限检查
+	-- 4. 历史记录与偏好持久化目录权限检查
 	local hist_dir = vim.fs.dirname(history.storage_path())
 	local dir_ok = vim.fn.isdirectory(hist_dir) == 1 or pcall(vim.fn.mkdir, hist_dir, "p")
 	if dir_ok and vim.fn.filewritable(hist_dir) == 2 then
-		h.ok("Prompt history state directory writable: " .. hist_dir)
+		h.ok("State directory writable: " .. hist_dir)
+		local saved_prefs = prefs.load()
+		if next(saved_prefs) ~= nil then
+			h.info("Saved user preferences: " .. vim.json.encode(saved_prefs))
+		end
 	else
-		h.warn("Prompt history state directory is not writable: " .. hist_dir)
+		h.warn("State directory is not writable: " .. hist_dir)
 	end
 
 	-- 5. 可选生态集成探测

@@ -28,6 +28,15 @@ local M = {}
 ---@field persist boolean 是否将输入历史持久化到 stdpath("state")/agy/history.json
 ---@field max_items integer 最多保留的历史 Prompt 条数
 
+---@class AgyPreferencesDefaults
+---@field model string|nil 期望默认模型 ID（未持久化时作初始兜底）
+---@field thought_level string|nil 期望默认思考强度
+---@field mode string|nil 期望默认执行模式
+
+---@class AgyPreferencesConfig
+---@field persist boolean 是否记住用户上次切换的 model / thought_level / mode / layout
+---@field defaults AgyPreferencesDefaults
+
 ---@class AgyKeymapConfig
 ---@field send string 输入窗发送键（Normal 模式）
 ---@field send_insert string 输入窗发送键（Insert 模式）
@@ -57,6 +66,7 @@ local M = {}
 ---@field auto_checktime boolean fs/write_text_file 落盘后是否自动刷新已打开干净 Buffer
 ---@field usage AgyUsageConfig
 ---@field history AgyHistoryConfig
+---@field preferences AgyPreferencesConfig
 ---@field ui AgyUiConfig
 ---@field keymaps AgyKeymapConfig
 
@@ -74,6 +84,14 @@ M.defaults = {
 	history = {
 		persist = true,
 		max_items = 100,
+	},
+	preferences = {
+		persist = true,
+		defaults = {
+			model = nil,
+			thought_level = nil,
+			mode = nil,
+		},
 	},
 	ui = {
 		layout = "split",

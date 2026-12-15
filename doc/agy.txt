@@ -53,6 +53,10 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
             persist = true,
             max_items = 100,
         },
+        preferences = {
+            persist = true,
+            defaults = { model = nil, thought_level = nil, mode = nil },
+        },
         ui = {
             layout = "split", -- or "float"
             position = "right",

@@ -36,7 +36,12 @@ h.run_suite("ui_spec", {
 	{
 		"chat_render_thoughts_folding_extmarks_and_focus_restore",
 		function()
-			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
+			config.setup({
+				ui = { auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
 			highlights.setup()
 
 			local sess = session_mod.new({ cwd = vim.uv.cwd() })
@@ -150,6 +155,7 @@ h.run_suite("ui_spec", {
 				ui = { layout = "float", auto_warmup = false, notify_on_background_done = true },
 				usage = { auto_refresh = false },
 				history = { persist = false },
+				preferences = { persist = false },
 			})
 			local sess = session_mod.new({ cwd = vim.uv.cwd() })
 			local geom = chat_mod.compute_float_geometry(3)

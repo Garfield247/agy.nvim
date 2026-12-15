@@ -5,6 +5,7 @@ local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
 local history_mod = require("agy.history")
 local mentions = require("agy.mentions")
+local prefs_mod = require("agy.prefs")
 local select_ui = require("agy.ui.select")
 local status = require("agy.ui.status")
 local usage_mod = require("agy.usage")
@@ -1476,6 +1477,10 @@ function ChatUI:toggle_layout(target)
 		self:close()
 	end
 	self.layout = next_layout
+	local pref_cfg = config.get().preferences
+	if pref_cfg and pref_cfg.persist then
+		prefs_mod.set("layout", next_layout)
+	end
 	if was_open then
 		self:open(true)
 	end
@@ -1648,6 +1653,13 @@ function M.new(session, handlers)
 	if root_cfg.history and root_cfg.history.persist then
 		initial_history = history_mod.load(root_cfg.history.max_items)
 	end
+	local initial_layout = root_cfg.ui.layout or "split"
+	if root_cfg.preferences and root_cfg.preferences.persist then
+		local saved_prefs = prefs_mod.load()
+		if saved_prefs.layout == "split" or saved_prefs.layout == "float" then
+			initial_layout = saved_prefs.layout
+		end
+	end
 
 	local ui = setmetatable({
 		session = session,
@@ -1657,7 +1669,7 @@ function M.new(session, handlers)
 		input_win = nil,
 		prev_win = nil,
 		prev_buf = nil,
-		layout = root_cfg.ui.layout or "split",
+		layout = initial_layout,
 		ac_popup = ac_popup_mod.new(),
 		ac_suppressed_col = nil,
 		flush_timer = nil,

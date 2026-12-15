@@ -1,6 +1,7 @@
 -- 会话有限状态机（FSM）与 ACP 流式状态聚合中心
 local broker_mod = require("agy.broker")
 local config = require("agy.config")
+local prefs_mod = require("agy.prefs")
 local rpc_mod = require("agy.rpc")
 
 local M = {}
@@ -55,6 +56,7 @@ local M = {}
 ---@field subscribers table<integer, fun(event: string, data?: any)>
 ---@field next_sub_id integer
 ---@field override_transport_opts table|nil 供无头单测注入 mock agent 命令
+---@field prefs_path string|nil 可选偏好文件路径（供单测隔离）
 local Session = {}
 Session.__index = Session
 
@@ -451,6 +453,56 @@ function Session:_bind_session_result(result, preserve_turns)
 	self:_emit("phase", self.phase)
 end
 
+---@param opt table|nil
+---@param value string|nil
+---@return boolean
+local function option_supports_value(opt, value)
+	if not opt or type(value) ~= "string" or value == "" then
+		return false
+	end
+	for _, item in ipairs(opt.options or {}) do
+		if item.value == value then
+			return true
+		end
+	end
+	return false
+end
+
+--- 按 model -> thought_level -> mode 顺序应用持久化/配置偏好（切模型会联动更新 thought_level 候选集）
+---@param self AgySession
+---@param done fun()
+function Session:_apply_preferred_config_options(done)
+	local pref = prefs_mod.effective(config.get(), self.prefs_path)
+	local rest_keys = { "thought_level", "mode" }
+
+	local function apply_rest(idx)
+		if idx > #rest_keys then
+			done()
+			return
+		end
+		local k = rest_keys[idx]
+		local val = pref[k]
+		local opt = self.config_options[k]
+		if option_supports_value(opt, val) and opt.currentValue ~= val then
+			self:set_config_option(k, val, function()
+				apply_rest(idx + 1)
+			end, { skip_save = true, silent_error = true })
+		else
+			apply_rest(idx + 1)
+		end
+	end
+
+	local m_val = pref.model
+	local m_opt = self.config_options.model
+	if option_supports_value(m_opt, m_val) and m_opt.currentValue ~= m_val then
+		self:set_config_option("model", m_val, function()
+			apply_rest(1)
+		end, { skip_save = true, silent_error = true })
+	else
+		apply_rest(1)
+	end
+end
+
 ---@param cwd string|nil
 ---@param cb fun(err: table|nil, session_id: string|nil)|nil
 function Session:new_session(cwd, cb)
@@ -482,9 +534,11 @@ function Session:new_session(cwd, cb)
 			end
 			self.cwd = target_cwd
 			self:_bind_session_result(result, false)
-			if cb then
-				cb(nil, self.session_id)
-			end
+			self:_apply_preferred_config_options(function()
+				if cb then
+					cb(nil, self.session_id)
+				end
+			end)
 		end)
 	end)
 end
@@ -743,7 +797,9 @@ end
 ---@param config_id "model"|"thought_level"|"mode"|string
 ---@param value string
 ---@param cb fun(err: table|nil, config_options: table[]|nil)|nil
-function Session:set_config_option(config_id, value, cb)
+---@param opts { skip_save?: boolean, silent_error?: boolean }|nil
+function Session:set_config_option(config_id, value, cb, opts)
+	opts = opts or {}
 	self:ensure_session(function(sess_err, sid)
 		if sess_err or not sid then
 			if cb then
@@ -757,7 +813,9 @@ function Session:set_config_option(config_id, value, cb)
 			value = value,
 		}, function(err, result)
 			if err then
-				self:_emit("error", format_rpc_err(err))
+				if not opts.silent_error then
+					self:_emit("error", format_rpc_err(err))
+				end
 				if cb then
 					cb(err, nil)
 				end
@@ -765,6 +823,16 @@ function Session:set_config_option(config_id, value, cb)
 			end
 			if type(result) == "table" and type(result.configOptions) == "table" then
 				self:_apply_config_options(result.configOptions)
+			end
+			if not opts.skip_save then
+				local pref_cfg = config.get().preferences
+				if
+					pref_cfg
+					and pref_cfg.persist
+					and (config_id == "model" or config_id == "thought_level" or config_id == "mode")
+				then
+					prefs_mod.set(config_id, value, self.prefs_path)
+				end
 			end
 			self:_emit("update", "config_option_update")
 			if cb then
@@ -793,7 +861,7 @@ function Session:get_stderr_logs()
 	return self.rpc:get_stderr_logs()
 end
 
----@param opts { cwd?: string, broker_hooks?: AgyBrokerHooks, override_transport_opts?: table }|nil
+---@param opts { cwd?: string, broker_hooks?: AgyBrokerHooks, override_transport_opts?: table, prefs_path?: string }|nil
 ---@return AgySession
 function M.new(opts)
 	opts = opts or {}
@@ -820,6 +888,7 @@ function M.new(opts)
 		subscribers = {},
 		next_sub_id = 0,
 		override_transport_opts = opts.override_transport_opts,
+		prefs_path = opts.prefs_path,
 	}, Session)
 
 	local broker_hooks = vim.tbl_extend("force", {}, opts.broker_hooks or {})

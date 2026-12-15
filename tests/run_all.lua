@@ -9,6 +9,7 @@ local suites = {
 	"tests/usage_spec.lua",
 	"tests/ask_question_spec.lua",
 	"tests/history_spec.lua",
+	"tests/prefs_spec.lua",
 	"tests/ui_spec.lua",
 	"tests/init_spec.lua",
 }

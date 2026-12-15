@@ -25,7 +25,7 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 - **`@` Context Mentions & `/` Slash Commands**: Centered fuzzy completion popup above the input pane for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/` (with recursive drill-down), and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
 - **5h / 7w Quota Visibility**: Displays active model group remaining quota (`5h XX% · 7w YY%`) in the chat winbar/float title with low-quota color alerts, plus `:AgyUsage` / `/usage` floating breakdown with local reset timestamps.
 - **Interactive `ask_question` & Permission Modals**: Centered rounded floating dialogs for both `session/request_permission` (`1-9`, `y`/`n`, `<CR>`, `<Esc>`) and agent `ask_question` prompts (single-select, multi-select with `<Space>`, custom `o` input, multi-question navigation, `ga` to reopen).
-- **Productivity Extras**: Persistent prompt history (`stdpath("state")/agy/history.json`), one-key code block copy (`gy`), floating tool input/output/diff inspector (`K`), `:AgyRestart`, `DirChanged` workspace sync, and `:checkhealth agy`.
+- **Persistent Preferences & History**: Automatically remembers your preferred model, thinking level, execution mode, and panel layout (`stdpath("state")/agy/prefs.json`), alongside persistent prompt history (`history.json`), one-key code block copy (`gy`), floating tool input/output/diff inspector (`K`), `:AgyRestart`, `DirChanged` workspace sync, and `:checkhealth agy`.
 - **Deep Neovim Buffer Bridge**:
   - Send visual selections, current files, or buffer/line LSP diagnostics straight to the agent (`:AgySend`, `:AgyDiag`).
   - Handles `fs/read_text_file` directly from in-memory buffers (including unsaved edits).
@@ -125,6 +125,14 @@ require("agy").setup({
 	history = {
 		persist = true, -- Persist prompt history to `stdpath("state")/agy/history.json`
 		max_items = 100, -- Max prompt history entries kept
+	},
+	preferences = {
+		persist = true, -- Remember last selected model / thought_level / mode / layout
+		defaults = {
+			model = nil, -- Optional default model ID fallback (e.g. "gemini-4-hydrogen")
+			thought_level = nil, -- Optional default thinking level fallback (e.g. "high")
+			mode = nil, -- Optional default execution mode fallback (e.g. "accept-edits")
+		},
 	},
 	ui = {
 		layout = "split", -- "split" | "float"

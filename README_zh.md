@@ -25,7 +25,7 @@
 - **`@` 上下文引用与 `/` 斜杠指令补全**：输入窗正上方浮窗实时模糊补全 `@buffer`、`@diagnostics`、`@file`、`@file#L10-L20`、`@dir/`（支持目录逐级下钻）与 `@rules:*`，同时聚合本地快捷指令（`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/new`、`/fork`、`/sessions` 等）与服务端暴露的 CLI 指令及 Skills。
 - **5h / 7w 账号额度实时显示**：对话窗 Winbar 与浮窗标题栏实时展示当前所选模型分组的剩余额度（`5h XX% · 7w YY%`）并在低余量时变色告警；执行 `:AgyUsage` / `/usage` 可打开全分组进度条与本地重置时间详情浮窗。
 - **交互式 `ask_question` 与权限审批浮窗**：居中圆角浮窗承接权限审批（`1-9`、`y`/`n`、`<CR>`、`<Esc>`）以及 Agent 发起的 `ask_question` 问答（单选 `1-9` 直选、多选 `<Space>` 勾选、`o` 自定义输入、多题进度导航、`ga` 随时重开）。
-- **高频工程增强**：跨会话输入历史持久化（`stdpath("state")/agy/history.json`）、代码块一键复制（`gy`）、Tool 完整输入输出与 Diff 浮窗预览（`K`）、`:AgyRestart` 进程重启、`DirChanged` 工作区同步与 `:checkhealth agy` 环境诊断。
+- **偏好记忆与高频增强**：自动记住模型、思考强度、执行模式与面板布局偏好（`stdpath("state")/agy/prefs.json`）、跨会话输入历史持久化（`history.json`）、代码块一键复制（`gy`）、Tool 完整输入输出与 Diff 浮窗预览（`K`）、`:AgyRestart` 进程重启、`DirChanged` 工作区同步与 `:checkhealth agy` 环境诊断。
 - **深度贴合 Neovim Buffer 工作流**：
   - 一键采集当前文件、Visual 选区或 LSP Diagnostics 发送给 Agent（`:AgySend`、`:AgyDiag`）。
   - 接管 `fs/read_text_file`，优先读取 Neovim 内存中包含未保存修改的 Buffer。
@@ -125,6 +125,14 @@ require("agy").setup({
 	history = {
 		persist = true, -- 持久化输入历史至 `stdpath("state")/agy/history.json`
 		max_items = 100, -- 最多保留的输入历史条数
+	},
+	preferences = {
+		persist = true, -- 记住上次切换的 model / thought_level / mode / layout
+		defaults = {
+			model = nil, -- 可选默认模型 ID 兜底（如 "gemini-4-hydrogen"）
+			thought_level = nil, -- 可选默认思考强度兜底（如 "high"）
+			mode = nil, -- 可选默认执行模式兜底（如 "accept-edits"）
+		},
 	},
 	ui = {
 		layout = "split", -- 面板布局："split" | "float"
