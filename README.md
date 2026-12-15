@@ -39,7 +39,7 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 - **Neovim** `>= 0.11.0` (tested on `0.12+`)
 - **Antigravity CLI (`agy`)** available in your `PATH` (`agy acp --help` works) and signed in (or `GEMINI_API_KEY` configured)
 - **Optional**:
-  - [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for faster workspace file scanning in `@` completion (falls back to `globpath`)
+  - [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for fast non-blocking workspace file scanning in `@` completion and `<C-g>` attachment picker (falls back to `globpath`)
   - A [Nerd Font](https://www.nerdfonts.com/) for winbar and status icons
   - [`nvim-lualine/lualine.nvim`](https://github.com/nvim-lualine/lualine.nvim) for statusline integration
   - [`folke/snacks.nvim`](https://github.com/folke/snacks.nvim) or [`rcarriga/nvim-notify`](https://github.com/rcarriga/nvim-notify) for enhanced `vim.notify` / `vim.ui.input` presentation
@@ -249,14 +249,16 @@ See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:check
 | :--- | :--- | :--- |
 | `<CR>` | Normal (Input) | Send prompt |
 | `<C-s>` | Insert (Input) | Send prompt |
-| `<C-p>` / `<C-n>` | Insert (Input) | Cycle prompt history (or navigate completion popup) |
+| `<C-p>` / `<C-n>` | Normal / Insert (Input) | Cycle persistent prompt history (or navigate completion popup) |
+| `<C-j>` / `<C-k>` / `<Tab>` / `<C-e>` | Insert (`@`/`/` Popup) | Navigate items / apply selection (`<Tab>`/`<CR>`) / dismiss popup |
+| `i` | Normal (Chat) | Jump to prompt input and enter Insert mode |
 | `<Tab>` | Normal | Switch focus between chat and input panes |
 | `q` | Normal | Close panel and return to previous window |
 | `gl` | Normal | Toggle split / floating layout |
 | `zt` | Normal | Fold / unfold thinking blocks |
 | `gy` | Normal (Chat) | Copy fenced code block under cursor (or nearest block) |
 | `K` | Normal (Chat) | Inspect tool call input/output/diff details |
-| `gu` | Normal | Open 5h / 7w quota usage modal |
+| `gu` | Normal | Open 5h / 7w quota usage modal (`r` to force refresh) |
 | `ga` | Normal | Reopen pending `ask_question` modal |
 | `<C-g>` | Normal / Insert | Attach a workspace file or open buffer as context |
 | `gx` | Normal | Clear staged context attachments |
@@ -264,7 +266,7 @@ See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:check
 | `gm` / `gM` / `gt` | Normal | Switch model / execution mode / thinking effort |
 | `gs` / `gf` / `gn` | Normal | Load session / fork session / new session |
 | `1-9` / `y` / `n` / `<Esc>` | Permission Dialog | Select option / allow once / reject once / cancel |
-| `1-9` / `<Space>` / `o` / `<Esc>` | Question Dialog | Select / toggle multi-select / custom input / hide (`ga` reopen) |
+| `1-9` / `<Space>` / `o` / `<BS>` / `<Esc>` | Question Dialog | Select / toggle multi-select / custom input / previous question / hide (`ga` reopen) |
 
 ### `@` Context Mentions & `/` Slash Commands
 
@@ -279,6 +281,12 @@ Type `@` or `/` in the prompt window to trigger live fuzzy completion:
 - **Slash Commands (`/`)**:
   - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/cancel`, `/log`
   - **Server commands & skills**: Dynamically populated from `agy acp` (`available_commands_update`)
+
+### Preferences, Quota & Diagnostics
+
+- **Preference Persistence** (`stdpath("state")/agy/prefs.json`): Switching model (`gm`), thinking effort (`gt`), execution mode (`gM`), or layout (`gl`) is saved automatically when `preferences.persist = true`. New sessions restore `model` first (to refresh model-specific `thought_level` options) before applying `thought_level` and `mode`; loaded historical sessions keep their own saved settings.
+- **5h / 7w Quota (`:AgyUsage` / `/usage` / `gu`)**: Fetched asynchronously via `agy usage --json` with single-flight deduplication and a 120s cooldown (`usage.ttl_sec`). The chat winbar/float title tracks the active model group (`5h XX% · 7w YY%`) and escalates color at `≤ 20%` (warning) and `≤ 5%` (critical).
+- **Environment Diagnostics (`:checkhealth agy`)**: Verifies Neovim version, `agy` & `agy acp` availability, `rg`, state directory permissions, saved preferences, and optional integrations.
 
 ---
 

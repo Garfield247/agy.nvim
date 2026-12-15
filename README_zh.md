@@ -39,7 +39,7 @@
 - **Neovim** `>= 0.11.0`（主测 `0.12+`）
 - **Antigravity CLI (`agy`)**：已安装并在 `PATH` 中可用（`agy acp --help` 可正常输出），且已完成登录（或配置 `GEMINI_API_KEY`）
 - **可选增强**：
-  - [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`)：加速 `@` 补全的工作区文件扫描（未安装时自动回退至 `globpath`）
+  - [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`)：驱动 `@` 补全与 `<C-g>` 附件选择器的非阻塞高速工作区文件扫描（未安装时自动回退至 `globpath`）
   - [Nerd Font](https://www.nerdfonts.com/)：正常渲染 Winbar 与状态图标
   - [`nvim-lualine/lualine.nvim`](https://github.com/nvim-lualine/lualine.nvim)：状态栏实时展示 AGY 状态、模型与 Token 消耗
   - [`folke/snacks.nvim`](https://github.com/folke/snacks.nvim) 或 [`rcarriga/nvim-notify`](https://github.com/rcarriga/nvim-notify)：美化 `vim.notify` 与 `vim.ui.input` 提示体验
@@ -249,14 +249,16 @@ require("lualine").setup({
 | :--- | :--- | :--- |
 | `<CR>` | Normal（输入框） | 发送 Prompt |
 | `<C-s>` | Insert（输入框） | 发送 Prompt |
-| `<C-p>` / `<C-n>` | Insert（输入框） | 翻阅持久化 Prompt 历史（补全弹窗开启时用于上下选择） |
+| `<C-p>` / `<C-n>` | Normal / Insert（输入框） | 翻阅持久化 Prompt 历史（补全弹窗开启时用于上下选择） |
+| `<C-j>` / `<C-k>` / `<Tab>` / `<C-e>` | Insert（`@`/`/` 补全弹窗） | 上下移动候选 / 确认选中项（`<Tab>`/`<CR>`） / 收起弹窗 |
+| `i` | Normal（对话窗） | 跳至输入框并直接进入 Insert 模式 |
 | `<Tab>` | Normal | 在对话窗与输入窗间切换焦点 |
 | `q` | Normal | 关闭面板并恢复先前窗口焦点 |
 | `gl` | Normal | 切换分屏 / 居中浮窗布局 |
 | `zt` | Normal | 展开 / 折叠思考过程 |
 | `gy` | Normal（对话窗） | 复制光标所在（或最近）围栏代码块 |
 | `K` | Normal（对话窗） | 浮窗预览 Tool 完整输入输出与 Diff |
-| `gu` | Normal | 打开 5h / 7w 配额详情浮窗 |
+| `gu` | Normal | 打开 5h / 7w 配额详情浮窗（浮窗内按 `r` 强制刷新） |
 | `ga` | Normal | 重开当前挂起的 `ask_question` 交互浮窗 |
 | `<C-g>` | Normal / Insert | 附加工作区文件或已打开 Buffer 作为上下文 |
 | `gx` | Normal | 清空已暂存的上下文附件 |
@@ -264,7 +266,7 @@ require("lualine").setup({
 | `gm` / `gM` / `gt` | Normal | 切换模型 / 执行模式 / 思考强度 |
 | `gs` / `gf` / `gn` | Normal | 加载历史会话 / 分叉会话 / 新建会话 |
 | `1-9` / `y` / `n` / `<Esc>` | 权限审批浮窗 | 选择对应项 / 允许本次 / 拒绝本次 / 取消 |
-| `1-9` / `<Space>` / `o` / `<Esc>` | 问答交互浮窗 | 单选直选 / 多选勾选 / 自定义输入 / 隐藏（`ga` 重开） |
+| `1-9` / `<Space>` / `o` / `<BS>` / `<Esc>` | 问答交互浮窗 | 单选直选 / 多选勾选 / 自定义输入 / 返回上一题 / 隐藏（`ga` 重开） |
 
 ### `@` 上下文引用与 `/` 斜杠指令
 
@@ -279,6 +281,12 @@ require("lualine").setup({
 - **`/` 斜杠指令**：
   - **本地快捷指令**：`/new`、`/clear`、`/fork`、`/sessions`、`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/cancel`、`/log`
   - **服务端指令与 Skills**：自动同步自 `agy acp` 的 `available_commands_update` 推送列表
+
+### 偏好记忆、配额监控与环境诊断
+
+- **偏好持久化**（`stdpath("state")/agy/prefs.json`）：启用 `preferences.persist = true` 时，切换模型（`gm`）、思考强度（`gt`）、执行模式（`gM`）或布局（`gl`）会自动落盘。新建会话按 `model -> thought_level -> mode` 顺序自动恢复，加载历史会话则保留原会话自身配置。
+- **5h / 7w 账号额度（`:AgyUsage` / `/usage` / `gu`）**：通过 `agy usage --json` 异步拉取（内置单飞去重与 120 秒冷却 `usage.ttl_sec`）。对话窗 Winbar 与浮窗标题按当前模型分组展示 `5h XX% · 7w YY%`，余量 `≤ 20%` 黄色预警、`≤ 5%` 红色告警。
+- **环境健康检查（`:checkhealth agy`）**：一键核验 Neovim 版本、`agy` 与 `agy acp` 可用性、`rg`、状态目录写权限、已保存偏好及可选插件集成状态。
 
 ---
 
