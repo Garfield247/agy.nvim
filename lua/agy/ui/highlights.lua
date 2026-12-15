@@ -42,6 +42,8 @@ function M.apply()
 	hl("AgyPermTitle", { fg = "#fab387", bold = true })
 	hl("AgyPermOption", { fg = "#cdd6f4" })
 	hl("AgyPermKey", { fg = "#89b4fa", bold = true })
+	hl("AgyFloatBorder", { fg = "#89b4fa" })
+	hl("AgyInputFloatBorder", { fg = "#94e2d5" })
 end
 
 function M.setup()

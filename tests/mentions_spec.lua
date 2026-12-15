@@ -113,7 +113,7 @@ h.run_suite("mentions_spec", {
 			h.assert_eq(2, #prompted_payload.blocks)
 			h.assert_eq("text", prompted_payload.blocks[1].type)
 			h.assert_eq("resource", prompted_payload.blocks[2].type)
-			h.assert_contains("AgyUiConfig", prompted_payload.blocks[2].resource.text)
+			h.assert_contains("local M = {}", prompted_payload.blocks[2].resource.text)
 
 			ui:close()
 			config.setup({})

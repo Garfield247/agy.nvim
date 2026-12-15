@@ -119,4 +119,45 @@ function M.winbar(session, spinner_idx)
 	)
 end
 
+--- 生成供浮窗边框 title 消费的高亮文本块数组
+---@param session AgySession
+---@param spinner_idx integer|nil
+---@return { [1]: string, [2]: string }[]
+function M.float_title_chunks(session, spinner_idx)
+	local title = session.title or "New Session"
+	if #title > 28 then
+		title = title:sub(1, 27) .. "…"
+	end
+
+	local st = PHASE_STYLE[session.phase] or { label = session.phase, hl = "AgyWinbarBadgeIdle" }
+	local badge_text = st.label
+	if session.phase == "RUNNING" or session.phase == "CONNECTING" then
+		badge_text = M.spinner(spinner_idx or 1) .. " " .. st.label
+	end
+
+	local model = current_option_label(session, "model") or "-"
+	local effort = current_option_label(session, "thought_level")
+	local mode = current_option_label(session, "mode") or "-"
+	local meta = { "󰧑 " .. model }
+	if effort then
+		table.insert(meta, "⚡ " .. effort)
+	end
+	table.insert(meta, "󰒓 " .. mode)
+
+	local usage_str = ""
+	if session.usage and (session.usage.size or 0) > 0 then
+		usage_str = string.format(
+			" · 󰆼 %s/%s",
+			M.format_tokens(session.usage.used),
+			M.format_tokens(session.usage.size)
+		)
+	end
+
+	return {
+		{ " " .. badge_text .. " ", st.hl },
+		{ " 󰚩 " .. title .. " ", "AgyWinbarTitle" },
+		{ " " .. table.concat(meta, " · ") .. usage_str .. " ", "AgyWinbarMeta" },
+	}
+end
+
 return M

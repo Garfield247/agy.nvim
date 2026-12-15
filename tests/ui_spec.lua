@@ -134,4 +134,54 @@ h.run_suite("ui_spec", {
 			h.assert_eq({ "b", 2 }, picked_item)
 		end,
 	},
+	{
+		"float_layout_geometry_relayout_toggle_and_background_notify",
+		function()
+			config.setup({ ui = { layout = "float", auto_warmup = false, notify_on_background_done = true } })
+			local sess = session_mod.new({ cwd = vim.uv.cwd() })
+			local geom = chat_mod.compute_float_geometry(3)
+			h.assert_true(geom.width >= 46, "float width >= 46")
+			h.assert_true(geom.chat_height >= 6, "chat height >= 6")
+			h.assert_eq(geom.chat_row + geom.chat_height + 2, geom.input_row, "input window must sit directly below chat border")
+
+			local origin_win = vim.api.nvim_get_current_win()
+			local ui = chat_mod.new(sess)
+			ui:open(true, "float")
+			h.assert_true(ui:is_open(), "float ui should be open")
+			local c_cfg = vim.api.nvim_win_get_config(ui.chat_win)
+			local i_cfg = vim.api.nvim_win_get_config(ui.input_win)
+			h.assert_eq("editor", c_cfg.relative)
+			h.assert_eq("editor", i_cfg.relative)
+
+			-- 输入多行后浮窗应同步重排高度而不重叠
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "1", "2", "3", "4", "5" })
+			ui:_refresh_input_decorations()
+			local i_cfg2 = vim.api.nvim_win_get_config(ui.input_win)
+			local c_cfg2 = vim.api.nvim_win_get_config(ui.chat_win)
+			h.assert_eq(6, i_cfg2.height)
+			h.assert_eq(c_cfg2.row + c_cfg2.height + 2, i_cfg2.row)
+
+			-- 实时切换至分屏再切回浮窗
+			ui:toggle_layout("split")
+			h.assert_eq("", vim.api.nvim_win_get_config(ui.chat_win).relative)
+			ui:toggle_layout("float")
+			h.assert_eq("editor", vim.api.nvim_win_get_config(ui.chat_win).relative)
+
+			-- 关掉浮窗后后台收到 prompt_done 应弹出通知
+			ui:close()
+			h.assert_eq(origin_win, vim.api.nvim_get_current_win())
+			local noticed = nil
+			local orig_notify = vim.notify
+			vim.notify = function(msg)
+				noticed = msg
+			end
+			sess.turns = { { role = "assistant", text = "All tests green!", stop_reason = "end_turn" } }
+			sess:_emit("update", "prompt_done")
+			vim.notify = orig_notify
+			h.assert_contains("Background turn finished", noticed)
+			h.assert_contains("All tests green!", noticed)
+
+			config.setup({})
+		end,
+	},
 })

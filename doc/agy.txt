@@ -17,8 +17,9 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 ==============================================================================
 2. COMMANDS                                                   *agy-commands*
 
-:AgyToggle              Toggle the AGY chat and prompt sidebar.
-:AgyOpen                Open and focus the AGY prompt window.
+:AgyToggle [float|split] Toggle the AGY chat and prompt panel (optional layout).
+:AgyLayout [float|split] Switch dynamically between floating and split layout.
+:AgyOpen [float|split]   Open and focus the AGY prompt window.
 :AgyClose               Close the AGY sidebar windows.
 :AgySend [prompt]       Attach current buffer (or visual selection range) as
                         context; if [prompt] is given, submit immediately.
@@ -43,10 +44,14 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
         args = { "acp", "--process-per-session" },
         auto_checktime = true,
         ui = {
+            layout = "split", -- or "float"
             position = "right",
             width = 0.42,
-            input_height = 5,
+            float = { width = 0.82, height = 0.82, border = "rounded" },
+            input_min_height = 3,
+            input_max_height = 10,
             show_thoughts = true,
+            notify_on_background_done = true,
             flush_interval_ms = 16,
         },
     })
@@ -57,6 +62,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 
 `q`         Close AGY panel and restore focus to previous window
 `<Tab>`     Switch focus between chat and prompt windows
+`gl`        Toggle between floating and split layouts
 `zt`        Toggle folding/expanding thinking blocks
 `<C-g>`     Attach workspace file or open buffer as context (Normal & Insert)
 `gx`        Clear staged context attachments

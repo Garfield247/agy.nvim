@@ -6,13 +6,38 @@ vim.g.loaded_agy = 1
 
 local cmd = vim.api.nvim_create_user_command
 
-cmd("AgyToggle", function()
-	require("agy").toggle()
-end, { desc = "切换显示/隐藏 AGY 对话面板" })
+cmd("AgyToggle", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").toggle(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = function()
+		return { "float", "split" }
+	end,
+	desc = "切换显示/隐藏 AGY 对话面板（可选 float/split）",
+})
 
-cmd("AgyOpen", function()
-	require("agy").open()
-end, { desc = "打开并聚焦 AGY 对话面板" })
+cmd("AgyLayout", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").toggle_layout(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = function()
+		return { "float", "split" }
+	end,
+	desc = "在浮窗 (float) 与侧边分屏 (split) 布局间切换",
+})
+
+cmd("AgyOpen", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").open(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = function()
+		return { "float", "split" }
+	end,
+	desc = "打开并聚焦 AGY 对话面板",
+})
 
 cmd("AgyClose", function()
 	require("agy").close()

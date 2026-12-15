@@ -30,6 +30,7 @@ local TOOL_STYLE = {
 ---@field input_win integer|nil
 ---@field prev_win integer|nil
 ---@field prev_buf integer|nil
+---@field layout "split"|"float"
 ---@field flush_timer uv_timer_t|nil
 ---@field spinner_timer uv_timer_t|nil
 ---@field spinner_idx integer
@@ -240,6 +241,9 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map(km.switch_pane, function()
 		self:switch_pane()
 	end, "切换至输入框")
+	map(km.toggle_layout, function()
+		self:toggle_layout()
+	end, "切换分屏/浮窗布局")
 	map(km.toggle_thoughts, function()
 		self:toggle_thoughts()
 	end, "展开/折叠思考过程")
@@ -318,6 +322,9 @@ function ChatUI:_bind_input_keymaps(buf)
 	map("n", km.switch_pane, function()
 		self:switch_pane()
 	end, "切换至对话窗")
+	map("n", km.toggle_layout, function()
+		self:toggle_layout()
+	end, "切换分屏/浮窗布局")
 	map("n", km.attach_file, function()
 		self:pick_file_attachment()
 	end, "附加文件上下文")
@@ -500,7 +507,11 @@ function ChatUI:_refresh_input_decorations()
 		local ui_cfg = config.get().ui
 		local desired = math.max(ui_cfg.input_min_height, math.min(ui_cfg.input_max_height, #lines + 1))
 		if vim.api.nvim_win_get_height(self.input_win) ~= desired then
-			pcall(vim.api.nvim_win_set_height, self.input_win, desired)
+			if self.layout == "float" then
+				self:_relayout_float(desired)
+			else
+				pcall(vim.api.nvim_win_set_height, self.input_win, desired)
+			end
 		end
 	end
 end
@@ -634,11 +645,44 @@ end
 
 ---@param self AgyChatUI
 function ChatUI:_update_winbars()
+	local km = config.get().keymaps
+	if self.layout == "float" then
+		if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+			pcall(vim.api.nvim_win_set_config, self.chat_win, {
+				title = status.float_title_chunks(self.session, self.spinner_idx),
+				title_pos = "center",
+			})
+		end
+		if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
+			local attach = #self.staged_tags > 0 and (" [" .. table.concat(self.staged_tags, " ") .. "] (gx clear)") or ""
+			local chunks = {
+				{
+					string.format(
+						" 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s layout) ",
+						km.send,
+						km.send_insert,
+						km.cancel,
+						km.switch_pane,
+						km.toggle_layout
+					),
+					"AgyInputWinbar",
+				},
+			}
+			if attach ~= "" then
+				table.insert(chunks, { attach .. " ", "AgyInputAttach" })
+			end
+			pcall(vim.api.nvim_win_set_config, self.input_win, {
+				title = chunks,
+				title_pos = "left",
+			})
+		end
+		return
+	end
+
 	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
 		vim.wo[self.chat_win].winbar = status.winbar(self.session, self.spinner_idx)
 	end
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
-		local km = config.get().keymaps
 		local attach = #self.staged_tags > 0
 			and string.format("%%#AgyInputAttach# [%s] (gx clear)%%*", table.concat(self.staged_tags, " "))
 			or ""
@@ -773,8 +817,101 @@ function ChatUI:is_open()
 		or (self.input_win ~= nil and vim.api.nvim_win_is_valid(self.input_win))
 end
 
+--- 纯函数：计算居中双浮窗（上方 Chat + 下方 Input）的精确几何坐标（均含 2 行边框占用）
+---@param input_height integer
+---@return { width: integer, col: integer, chat_row: integer, chat_height: integer, input_row: integer, input_height: integer }
+function M.compute_float_geometry(input_height)
+	local cfg = config.get().ui
+	local fcfg = cfg.float or { width = 0.82, height = 0.82 }
+	local avail_cols = math.max(44, vim.o.columns)
+	local avail_lines = math.max(16, vim.o.lines - vim.o.cmdheight - 2)
+
+	local total_w = fcfg.width < 1 and math.floor(avail_cols * fcfg.width) or math.floor(fcfg.width)
+	total_w = math.max(46, math.min(total_w, avail_cols - 4))
+
+	local total_h = fcfg.height < 1 and math.floor(avail_lines * fcfg.height) or math.floor(fcfg.height)
+	total_h = math.max(14, math.min(total_h, avail_lines - 2))
+
+	local in_h = math.max(cfg.input_min_height, math.min(cfg.input_max_height, tonumber(input_height) or cfg.input_min_height))
+	-- 两块浮窗各有上下边框（共 4 行），保留至少 6 行给 Chat 内容区
+	local chat_h = math.max(6, total_h - in_h - 4)
+	if chat_h + in_h + 4 > avail_lines then
+		in_h = math.max(2, avail_lines - chat_h - 4)
+	end
+
+	local start_row = math.max(1, math.floor((avail_lines - (chat_h + in_h + 4)) / 2))
+	local start_col = math.max(0, math.floor((avail_cols - total_w) / 2))
+
+	return {
+		width = total_w,
+		col = start_col,
+		chat_row = start_row,
+		chat_height = chat_h,
+		input_row = start_row + chat_h + 2,
+		input_height = in_h,
+	}
+end
+
+---@param self AgyChatUI
+---@param input_height integer|nil
+function ChatUI:_relayout_float(input_height)
+	if self.layout ~= "float" then
+		return
+	end
+	local cfg = config.get().ui
+	local border = (cfg.float and cfg.float.border) or "rounded"
+	local in_h = input_height
+	if not in_h and self.input_buf and vim.api.nvim_buf_is_valid(self.input_buf) then
+		local count = vim.api.nvim_buf_line_count(self.input_buf)
+		in_h = math.max(cfg.input_min_height, math.min(cfg.input_max_height, count + 1))
+	end
+	local geom = M.compute_float_geometry(in_h or cfg.input_min_height)
+
+	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+		pcall(vim.api.nvim_win_set_config, self.chat_win, {
+			relative = "editor",
+			row = geom.chat_row,
+			col = geom.col,
+			width = geom.width,
+			height = geom.chat_height,
+			border = border,
+		})
+	end
+	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
+		pcall(vim.api.nvim_win_set_config, self.input_win, {
+			relative = "editor",
+			row = geom.input_row,
+			col = geom.col,
+			width = geom.width,
+			height = geom.input_height,
+			border = border,
+		})
+	end
+end
+
+---@param win integer
+local function apply_common_win_opts(win)
+	vim.wo[win].wrap = true
+	vim.wo[win].linebreak = true
+	vim.wo[win].number = false
+	vim.wo[win].relativenumber = false
+	vim.wo[win].signcolumn = "no"
+	vim.wo[win].foldcolumn = "0"
+	vim.wo[win].statuscolumn = ""
+	vim.wo[win].spell = false
+	vim.wo[win].list = false
+end
+
 ---@param focus_input boolean|nil
-function ChatUI:open(focus_input)
+---@param layout_override "split"|"float"|nil
+function ChatUI:open(focus_input, layout_override)
+	if layout_override == "split" or layout_override == "float" then
+		if self:is_open() and self.layout ~= layout_override then
+			self:close()
+		end
+		self.layout = layout_override
+	end
+
 	if self:is_open() then
 		self:flush_render()
 		self:_refresh_input_decorations()
@@ -794,42 +931,62 @@ function ChatUI:open(focus_input)
 
 	self:_ensure_buffers()
 	local cfg = config.get().ui
-	local width = cfg.width < 1 and math.floor(vim.o.columns * cfg.width) or math.floor(cfg.width)
-	width = math.max(38, math.min(width, math.max(38, vim.o.columns - 10)))
+	local cwin, iwin
 
-	local split_cmd = cfg.position == "left" and "topleft vsplit" or "botright vsplit"
-	vim.cmd(split_cmd)
-	local cwin = vim.api.nvim_get_current_win()
-	vim.api.nvim_win_set_buf(cwin, self.chat_buf)
-	vim.api.nvim_win_set_width(cwin, width)
-	vim.wo[cwin].wrap = true
-	vim.wo[cwin].linebreak = true
-	vim.wo[cwin].number = false
-	vim.wo[cwin].relativenumber = false
-	vim.wo[cwin].signcolumn = "no"
-	vim.wo[cwin].foldcolumn = "0"
-	vim.wo[cwin].statuscolumn = ""
-	vim.wo[cwin].spell = false
-	vim.wo[cwin].list = false
+	if self.layout == "float" then
+		local border = (cfg.float and cfg.float.border) or "rounded"
+		local geom = M.compute_float_geometry(cfg.input_min_height)
+		cwin = vim.api.nvim_open_win(self.chat_buf, false, {
+			relative = "editor",
+			row = geom.chat_row,
+			col = geom.col,
+			width = geom.width,
+			height = geom.chat_height,
+			style = "minimal",
+			border = border,
+			title = status.float_title_chunks(self.session, self.spinner_idx),
+			title_pos = "center",
+			zindex = 120,
+		})
+		vim.wo[cwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyFloatBorder,CursorLine:NONE"
+
+		iwin = vim.api.nvim_open_win(self.input_buf, true, {
+			relative = "editor",
+			row = geom.input_row,
+			col = geom.col,
+			width = geom.width,
+			height = geom.input_height,
+			style = "minimal",
+			border = border,
+			title = { { " 󰭹 Prompt ", "AgyInputWinbar" } },
+			title_pos = "left",
+			zindex = 120,
+		})
+		vim.wo[iwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyInputFloatBorder"
+	else
+		local width = cfg.width < 1 and math.floor(vim.o.columns * cfg.width) or math.floor(cfg.width)
+		width = math.max(38, math.min(width, math.max(38, vim.o.columns - 10)))
+
+		local split_cmd = cfg.position == "left" and "topleft vsplit" or "botright vsplit"
+		vim.cmd(split_cmd)
+		cwin = vim.api.nvim_get_current_win()
+		vim.api.nvim_win_set_buf(cwin, self.chat_buf)
+		vim.api.nvim_win_set_width(cwin, width)
+		vim.wo[cwin].winfixwidth = true
+
+		vim.cmd("belowright split")
+		iwin = vim.api.nvim_get_current_win()
+		vim.api.nvim_win_set_buf(iwin, self.input_buf)
+		vim.api.nvim_win_set_height(iwin, cfg.input_min_height)
+		vim.wo[iwin].winfixheight = true
+	end
+
+	apply_common_win_opts(cwin)
 	vim.wo[cwin].conceallevel = 2
-	vim.wo[cwin].winfixwidth = true
 	vim.wo[cwin].cursorline = false
-	self.chat_win = cwin
+	apply_common_win_opts(iwin)
 
-	vim.cmd("belowright split")
-	local iwin = vim.api.nvim_get_current_win()
-	vim.api.nvim_win_set_buf(iwin, self.input_buf)
-	vim.api.nvim_win_set_height(iwin, cfg.input_min_height)
-	vim.wo[iwin].wrap = true
-	vim.wo[iwin].linebreak = true
-	vim.wo[iwin].number = false
-	vim.wo[iwin].relativenumber = false
-	vim.wo[iwin].signcolumn = "no"
-	vim.wo[iwin].foldcolumn = "0"
-	vim.wo[iwin].statuscolumn = ""
-	vim.wo[iwin].spell = false
-	vim.wo[iwin].list = false
-	vim.wo[iwin].winfixheight = true
+	self.chat_win = cwin
 	self.input_win = iwin
 
 	-- 任一伴生窗口被用户直接 :q / Q 关闭时，自动同步清理另一窗口防止半残布局
@@ -847,6 +1004,16 @@ function ChatUI:open(focus_input)
 			end)
 		end,
 	})
+	if self.layout == "float" then
+		vim.api.nvim_create_autocmd("VimResized", {
+			group = win_group,
+			callback = function()
+				if self:is_open() and self.layout == "float" then
+					self:_relayout_float()
+				end
+			end,
+		})
+	end
 
 	self:flush_render()
 	self:_refresh_input_decorations()
@@ -860,6 +1027,23 @@ function ChatUI:open(focus_input)
 	if cfg.auto_warmup and self.session.phase == "IDLE" and not self.session.session_id then
 		self.session:ensure_session(function() end)
 	end
+end
+
+---@param target "split"|"float"|nil
+function ChatUI:toggle_layout(target)
+	local next_layout = target
+	if next_layout ~= "split" and next_layout ~= "float" then
+		next_layout = self.layout == "float" and "split" or "float"
+	end
+	local was_open = self:is_open()
+	if was_open then
+		self:close()
+	end
+	self.layout = next_layout
+	if was_open then
+		self:open(true)
+	end
+	vim.notify("[AGY] Layout -> " .. next_layout, vim.log.levels.INFO)
 end
 
 function ChatUI:close()
@@ -1026,6 +1210,7 @@ function M.new(session, handlers)
 		input_win = nil,
 		prev_win = nil,
 		prev_buf = nil,
+		layout = config.get().ui.layout or "split",
 		flush_timer = nil,
 		spinner_timer = nil,
 		spinner_idx = 1,
@@ -1046,6 +1231,15 @@ function M.new(session, handlers)
 		end
 		if event == "phase" then
 			ui:_sync_spinner()
+		end
+		if event == "update" and payload == "prompt_done" and not ui:is_open() and config.get().ui.notify_on_background_done then
+			local last = session.turns[#session.turns]
+			local snippet = last and last.text and vim.trim(last.text):gsub("%s+", " ") or ""
+			if #snippet > 72 then
+				snippet = snippet:sub(1, 71) .. "…"
+			end
+			local suffix = snippet ~= "" and (": " .. snippet) or ""
+			vim.notify("[AGY] Background turn finished" .. suffix, vim.log.levels.INFO)
 		end
 		if ui:is_open() then
 			ui:schedule_render()

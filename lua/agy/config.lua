@@ -1,14 +1,22 @@
 -- 插件全局配置契约与默认值校验
 local M = {}
 
+---@class AgyFloatConfig
+---@field width number 浮窗宽度（<1 为屏宽比例，>=1 为绝对列数）
+---@field height number 浮窗总高度（<1 为屏高比例，>=1 为绝对行数）
+---@field border "rounded"|"single"|"double"|"solid"|"none"
+
 ---@class AgyUiConfig
----@field position "right"|"left"
----@field width number 小数表示占屏比，>=1 表示绝对列宽
+---@field layout "split"|"float" 面板布局形式（右侧/左侧分屏 或 居中浮窗）
+---@field position "right"|"left" split 布局下的停靠方向
+---@field width number split 布局宽度（小数表示占屏比，>=1 表示绝对列宽）
+---@field float AgyFloatConfig float 布局几何与边框配置
 ---@field input_min_height integer 输入框最小高度（行数）
 ---@field input_max_height integer 输入框最大高度（行数）
 ---@field show_thoughts boolean 是否展示模型思考过程
 ---@field collapse_thoughts boolean 是否默认折叠模型思考过程（可通过 zt 随时切换）
 ---@field auto_warmup boolean 打开面板时是否后台静默预热会话与模型列表
+---@field notify_on_background_done boolean 面板关闭且后台任务结束时是否弹出完成通知
 ---@field submit_on_enter_insert boolean Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 ---@field flush_interval_ms integer 流式渲染节流间隔（毫秒）
 
@@ -18,6 +26,7 @@ local M = {}
 ---@field cancel string 中断当前轮次键
 ---@field close string 关闭面板键
 ---@field switch_pane string 在对话窗与输入窗间切换焦点键
+---@field toggle_layout string 在分屏与浮窗布局间实时切换键
 ---@field toggle_thoughts string 展开/折叠思考过程键
 ---@field attach_file string 附加当前工作区文件/Buffer 上下文键
 ---@field clear_attachments string 清空已暂存上下文附件键
@@ -45,13 +54,20 @@ M.defaults = {
 	stderr_max_lines = 500,
 	auto_checktime = true,
 	ui = {
+		layout = "split",
 		position = "right",
 		width = 0.42,
+		float = {
+			width = 0.82,
+			height = 0.82,
+			border = "rounded",
+		},
 		input_min_height = 3,
 		input_max_height = 10,
 		show_thoughts = true,
 		collapse_thoughts = false,
 		auto_warmup = true,
+		notify_on_background_done = true,
 		submit_on_enter_insert = false,
 		flush_interval_ms = 16,
 	},
@@ -61,6 +77,7 @@ M.defaults = {
 		cancel = "<C-c>",
 		close = "q",
 		switch_pane = "<Tab>",
+		toggle_layout = "gl",
 		toggle_thoughts = "zt",
 		attach_file = "<C-g>",
 		clear_attachments = "gx",
@@ -85,10 +102,16 @@ local function validate(cfg)
 		"agy.config: `stderr_max_lines` must be >= 10"
 	)
 	assert(
+		cfg.ui.layout == "split" or cfg.ui.layout == "float",
+		"agy.config: `ui.layout` must be 'split' or 'float'"
+	)
+	assert(
 		cfg.ui.position == "right" or cfg.ui.position == "left",
 		"agy.config: `ui.position` must be 'right' or 'left'"
 	)
 	assert(type(cfg.ui.width) == "number" and cfg.ui.width > 0, "agy.config: `ui.width` must be > 0")
+	assert(type(cfg.ui.float.width) == "number" and cfg.ui.float.width > 0, "agy.config: `ui.float.width` must be > 0")
+	assert(type(cfg.ui.float.height) == "number" and cfg.ui.float.height > 0, "agy.config: `ui.float.height` must be > 0")
 	assert(
 		type(cfg.ui.input_min_height) == "number" and cfg.ui.input_min_height >= 2,
 		"agy.config: `ui.input_min_height` must be >= 2"

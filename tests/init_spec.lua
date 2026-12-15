@@ -8,6 +8,7 @@ h.run_suite("init_spec", {
 			local cmds = vim.api.nvim_get_commands({})
 			local expected = {
 				"AgyToggle",
+				"AgyLayout",
 				"AgyOpen",
 				"AgyClose",
 				"AgySend",

@@ -97,14 +97,30 @@ function M.setup(opts)
 	did_setup = true
 end
 
-function M.toggle()
+---@param layout_override "split"|"float"|nil
+function M.toggle(layout_override)
 	local _, ui = ensure_runtime()
+	if layout_override == "split" or layout_override == "float" then
+		if ui:is_open() and ui.layout == layout_override then
+			ui:close()
+		else
+			ui:open(true, layout_override)
+		end
+		return
+	end
 	ui:toggle()
 end
 
-function M.open()
+---@param target "split"|"float"|nil
+function M.toggle_layout(target)
 	local _, ui = ensure_runtime()
-	ui:open(true)
+	ui:toggle_layout(target)
+end
+
+---@param layout_override "split"|"float"|nil
+function M.open(layout_override)
+	local _, ui = ensure_runtime()
+	ui:open(true, layout_override)
 end
 
 function M.close()
