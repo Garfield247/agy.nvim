@@ -238,7 +238,8 @@ function M.status()
 	if not did_setup and not active_session then
 		return ""
 	end
-	return status.lualine(active_session)
+	local spinner_idx = active_ui and active_ui.spinner_idx or 1
+	return status.lualine(active_session, spinner_idx)
 end
 
 return M

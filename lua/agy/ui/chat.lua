@@ -700,7 +700,7 @@ end
 ---@param self AgyChatUI
 function ChatUI:_sync_spinner()
 	local active = self.session.phase == "RUNNING" or self.session.phase == "CONNECTING"
-	if active and self:is_open() then
+	if active then
 		if self.spinner_timer then
 			return
 		end
@@ -714,13 +714,18 @@ function ChatUI:_sync_spinner()
 			vim.schedule(function()
 				if self.session.phase ~= "RUNNING" and self.session.phase ~= "CONNECTING" then
 					self:_stop_spinner()
-					self:flush_render()
+					if self:is_open() then
+						self:flush_render()
+					else
+						pcall(vim.cmd, "redrawstatus")
+					end
 					return
 				end
 				if self:is_open() then
 					self:flush_render()
 				else
-					self:_stop_spinner()
+					-- 面板收起后台运行时，驱动状态栏重绘以保持 Lualine 动效刷新
+					pcall(vim.cmd, "redrawstatus")
 				end
 			end)
 		end)
@@ -1051,7 +1056,6 @@ function ChatUI:close()
 		return
 	end
 	self.closing = true
-	self:_stop_spinner()
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
 		pcall(vim.api.nvim_win_close, self.input_win, true)
 	end
@@ -1066,6 +1070,7 @@ function ChatUI:close()
 	end
 	self.prev_win = nil
 	self.closing = false
+	self:_sync_spinner()
 end
 
 function ChatUI:toggle()

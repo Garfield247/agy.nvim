@@ -181,6 +181,23 @@ h.run_suite("ui_spec", {
 			h.assert_contains("Background turn finished", noticed)
 			h.assert_contains("All tests green!", noticed)
 
+			-- 后台运行时 Spinner 必须持续推进且在回到 READY 后自动停表
+			sess.phase = "RUNNING"
+			sess:_emit("phase", "RUNNING")
+			local start_idx = ui.spinner_idx
+			local first_frame = status.lualine(sess, start_idx)
+			h.wait_until(function()
+				return ui.spinner_idx >= start_idx + 2
+			end, 1500)
+			local next_frame = status.lualine(sess, ui.spinner_idx)
+			h.assert_true(first_frame ~= next_frame, "background lualine spinner frame must animate")
+
+			sess.phase = "READY"
+			sess:_emit("phase", "READY")
+			h.wait_until(function()
+				return ui.spinner_timer == nil
+			end, 1000)
+
 			config.setup({})
 		end,
 	},
