@@ -46,7 +46,7 @@
 ---@field session_id string|nil 当前绑定的 ACP sessionId
 ---@field title string 会话标题（默认 "New Session"，随 session_info_update 动态刷新）
 ---@field cwd string 会话绑定的工作区根目录
----@field phase "IDLE"|"CONNECTING"|"READY"|"RUNNING"|"AWAITING_PERMISSION"|"CLOSING"|"DEAD"
+---@field phase "IDLE"|"CONNECTING"|"LOADING"|"READY"|"RUNNING"|"AWAITING_PERMISSION"|"CLOSING"|"DEAD"
 ---@field active_prompt_rpc_id integer|nil 当前正在执行的 session/prompt 请求 ID
 ---@field config_options table<string, AgyConfigOption> 按 id (model/thought_level/mode) 索引的配置快照
 ---@field available_commands AgySlashCommand[] 当前可用斜杠命令清单
@@ -112,6 +112,9 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> IDLE
     IDLE --> CONNECTING: 触发首次会话操作
+    CONNECTING --> LOADING: 触发新建或加载历史会话
+    LOADING --> READY: session 绑定或历史回放完成
+    LOADING --> DEAD: 进程异常退出
     CONNECTING --> READY: initialize 与 session 绑定成功
     CONNECTING --> DEAD: 鉴权失败 -32000 或进程启动失败
     READY --> RUNNING: 发送 session/prompt

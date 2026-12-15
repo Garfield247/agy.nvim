@@ -18,6 +18,7 @@ local function ensure_runtime()
 
 	local session_mod = require("agy.session")
 	local chat_mod = require("agy.ui.chat")
+	local loading = require("agy.ui.loading")
 	local permission = require("agy.ui.permission")
 	local picker = require("agy.ui.picker")
 	local select_ui = require("agy.ui.select")
@@ -63,7 +64,9 @@ local function ensure_runtime()
 			end)
 		end,
 		fork = function()
+			local loader = loading.start("Forking AGY session...")
 			sess:fork_session(nil, nil, function(err)
+				loader:stop()
 				if not err then
 					vim.notify("[AGY] Session forked.", vim.log.levels.INFO)
 					ui:open(true)
@@ -72,7 +75,9 @@ local function ensure_runtime()
 		end,
 		new_session = function()
 			local cwd = (vim.uv or vim.loop).cwd()
+			local loader = loading.start("Starting new AGY session...")
 			sess:new_session(cwd, function(err)
+				loader:stop()
 				if not err then
 					vim.notify("[AGY] New session started.", vim.log.levels.INFO)
 					ui:open(true)
@@ -84,7 +89,9 @@ local function ensure_runtime()
 		end,
 		restart = function()
 			local cwd = (vim.uv or vim.loop).cwd()
+			local loader = loading.start("Restarting agy acp...")
 			sess:restart(cwd, function(err)
+				loader:stop()
 				if not err then
 					vim.notify("[AGY] ACP runtime restarted.", vim.log.levels.INFO)
 					ui:flush_render()

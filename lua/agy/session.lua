@@ -6,7 +6,7 @@ local rpc_mod = require("agy.rpc")
 
 local M = {}
 
----@alias AgySessionPhase "IDLE"|"CONNECTING"|"READY"|"RUNNING"|"AWAITING_PERMISSION"|"CLOSING"|"DEAD"
+---@alias AgySessionPhase "IDLE"|"CONNECTING"|"LOADING"|"READY"|"RUNNING"|"AWAITING_PERMISSION"|"CLOSING"|"DEAD"
 
 ---@class AgyToolView
 ---@field id string
@@ -521,11 +521,18 @@ function Session:new_session(cwd, cb)
 			self.rpc:request("session/close", { sessionId = old_id }, function() end)
 		end
 
+		self.phase = "LOADING"
+		self:_emit("phase", self.phase)
+
 		self.rpc:request("session/new", {
 			cwd = target_cwd,
 			mcpServers = {},
 		}, function(err, result)
 			if err then
+				if self.phase ~= "DEAD" and self.phase ~= "CLOSING" then
+					self.phase = (self.rpc and self.rpc:is_alive() and self.initialized) and "READY" or "DEAD"
+					self:_emit("phase", self.phase)
+				end
 				self:_emit("error", format_rpc_err(err))
 				if cb then
 					cb(err, nil)
@@ -593,6 +600,8 @@ function Session:_open_existing(method, session_id, cwd, title, cb)
 			self.turns = {}
 			self.loading_session_id = session_id
 		end
+		self.phase = "LOADING"
+		self:_emit("phase", self.phase)
 
 		self.rpc:request(method, {
 			sessionId = session_id,
@@ -603,6 +612,10 @@ function Session:_open_existing(method, session_id, cwd, title, cb)
 				self.loading_session_id = nil
 				if err.code == -32002 and self.session_id == session_id then
 					self.session_id = nil
+				end
+				if self.phase ~= "DEAD" and self.phase ~= "CLOSING" then
+					self.phase = (self.rpc and self.rpc:is_alive() and self.initialized) and "READY" or "DEAD"
+					self:_emit("phase", self.phase)
 				end
 				self:_emit("error", format_rpc_err(err))
 				if cb then

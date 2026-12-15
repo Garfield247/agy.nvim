@@ -1,4 +1,5 @@
 -- 交互式选择器：内置居中圆角浮窗选择器（支持 1-9 直选、j/k 移动与 / 过滤）
+local loading = require("agy.ui.loading")
 local select_ui = require("agy.ui.select")
 
 local M = {}
@@ -8,7 +9,17 @@ local M = {}
 ---@param title string
 ---@param on_done fun()|nil
 function M.pick_config_option(session, config_id, title, on_done)
+	local ready = session.session_id
+		and session.rpc
+		and session.rpc:is_alive()
+		and session.initialized
+		and session.phase ~= "DEAD"
+	local init_loader = not ready and loading.start("Connecting AGY session...") or nil
+
 	session:ensure_session(function(err)
+		if init_loader then
+			init_loader:stop()
+		end
 		if err then
 			vim.notify("[AGY] Failed to initialize session: " .. tostring(err.message), vim.log.levels.ERROR)
 			return
@@ -41,12 +52,15 @@ function M.pick_config_option(session, config_id, title, on_done)
 			if not choice then
 				return
 			end
+			local label = tostring(choice.name or choice.value)
+			local apply_loader = loading.start(string.format("Switching %s -> %s...", title, label))
 			session:set_config_option(config_id, choice.value, function(set_err)
+				apply_loader:stop()
 				if set_err then
 					vim.notify("[AGY] Failed to set " .. config_id .. ": " .. tostring(set_err.message), vim.log.levels.ERROR)
 					return
 				end
-				vim.notify(string.format("[AGY] %s -> %s", title, tostring(choice.name or choice.value)), vim.log.levels.INFO)
+				vim.notify(string.format("[AGY] %s -> %s", title, label), vim.log.levels.INFO)
 				if on_done then
 					on_done()
 				end
@@ -61,7 +75,9 @@ end
 ---@param on_done fun(session_id: string)|nil
 function M.pick_session(session, action, on_done)
 	local mode = action or "load"
+	local list_loader = loading.start("Loading AGY sessions...")
 	session:list_sessions(function(err, sessions)
+		list_loader:stop()
 		if err then
 			vim.notify("[AGY] Failed to list sessions: " .. tostring(err.message), vim.log.levels.ERROR)
 			return
@@ -96,8 +112,14 @@ function M.pick_session(session, action, on_done)
 			if not choice or not choice.sessionId then
 				return
 			end
+			local title = (choice.title and choice.title ~= "") and choice.title or choice.sessionId
+			if #title > 32 then
+				title = title:sub(1, 31) .. "…"
+			end
+			local open_loader = loading.start((mode == "fork" and "Forking session: " or "Loading session: ") .. title)
 			local fn = mode == "fork" and session.fork_session or session.load_session
 			fn(session, choice.sessionId, choice.cwd or session.cwd, choice.title, function(open_err, sid)
+				open_loader:stop()
 				if open_err then
 					vim.notify("[AGY] Failed to open session: " .. tostring(open_err.message), vim.log.levels.ERROR)
 					return

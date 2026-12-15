@@ -101,6 +101,12 @@ function M.render_turns(session, opts)
 	if not session.turns or #session.turns == 0 then
 		push(" 󰚩 Antigravity ACP ", "AgyAssistantBadge")
 		push("", nil)
+		if session.phase == "LOADING" or session.phase == "CONNECTING" then
+			local hint = session.loading_session_id and "Loading session history..."
+				or (session.phase == "CONNECTING" and "Connecting to agy acp..." or "Initializing AGY session...")
+			push(string.format("  %s %s", status.spinner(spinner_idx), hint), "AgyGenerating")
+			return lines, marks
+		end
 		push("Ready. Write a prompt below or run `:AgySend` from any code buffer.", "AgyThoughtText")
 		push("", nil)
 		push("  gm Model · gM Mode · gt Thinking · gs Sessions · gf Fork · gn New", "AgyPlaceholder")
@@ -1066,6 +1072,9 @@ end
 ---@param session AgySession
 ---@return boolean
 local function has_active_body_spinner(session)
+	if (session.phase == "LOADING" or session.phase == "CONNECTING") and #(session.turns or {}) == 0 then
+		return true
+	end
 	for _, turn in ipairs(session.turns or {}) do
 		if turn.role == "assistant" then
 			if not turn.stop_reason and (not turn.text or turn.text == "") then
@@ -1110,7 +1119,9 @@ end
 
 ---@param self AgyChatUI
 function ChatUI:_sync_spinner()
-	local active = self.session.phase == "RUNNING" or self.session.phase == "CONNECTING"
+	local active = self.session.phase == "RUNNING"
+		or self.session.phase == "CONNECTING"
+		or self.session.phase == "LOADING"
 	if active then
 		if self.spinner_timer then
 			return
@@ -1123,7 +1134,10 @@ function ChatUI:_sync_spinner()
 		timer:start(100, 100, function()
 			self.spinner_idx = self.spinner_idx + 1
 			vim.schedule(function()
-				if self.session.phase ~= "RUNNING" and self.session.phase ~= "CONNECTING" then
+				local still_active = self.session.phase == "RUNNING"
+					or self.session.phase == "CONNECTING"
+					or self.session.phase == "LOADING"
+				if not still_active then
 					self:_stop_spinner()
 					if self:is_open() then
 						self:flush_render()

@@ -8,6 +8,7 @@ local SPINNER_FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧",
 local PHASE_STYLE = {
 	IDLE = { label = "Idle", hl = "AgyWinbarBadgeIdle" },
 	CONNECTING = { label = "Connecting", hl = "AgyWinbarBadgeRunning" },
+	LOADING = { label = "Loading", hl = "AgyWinbarBadgeRunning" },
 	READY = { label = "Ready", hl = "AgyWinbarBadgeReady" },
 	RUNNING = { label = "Thinking", hl = "AgyWinbarBadgeRunning" },
 	AWAITING_PERMISSION = { label = "Permission?", hl = "AgyWinbarBadgeWarn" },
@@ -60,7 +61,7 @@ function M.lualine(session, spinner_idx)
 		return ""
 	end
 	local st = PHASE_STYLE[session.phase] or { label = session.phase }
-	if session.phase == "RUNNING" or session.phase == "CONNECTING" then
+	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		return string.format("󰚩 %s %s", M.spinner(spinner_idx or 1), st.label)
 	elseif session.phase == "AWAITING_PERMISSION" or session.phase == "DEAD" then
 		return string.format("󰚩 %s", st.label)
@@ -88,7 +89,7 @@ function M.winbar(session, spinner_idx)
 
 	local st = PHASE_STYLE[session.phase] or { label = session.phase, hl = "AgyWinbarBadgeIdle" }
 	local badge_text = st.label
-	if session.phase == "RUNNING" or session.phase == "CONNECTING" then
+	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		badge_text = M.spinner(spinner_idx or 1) .. " " .. st.label
 	end
 
@@ -179,7 +180,7 @@ function M.float_title_chunks(session, spinner_idx)
 
 	local st = PHASE_STYLE[session.phase] or { label = session.phase, hl = "AgyWinbarBadgeIdle" }
 	local badge_text = st.label
-	if session.phase == "RUNNING" or session.phase == "CONNECTING" then
+	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		badge_text = M.spinner(spinner_idx or 1) .. " " .. st.label
 	end
 
