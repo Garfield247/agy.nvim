@@ -22,7 +22,10 @@
 - **纯 Lua 零中间层**：通过 `vim.uv.spawn` 异步管道与行分隔 JSON-RPC 2.0 (NDJSON) 直接驱动本地 `agy acp --process-per-session`，无需 Node.js 或 Python 桥接进程。
 - **100% 复用本地 CLI 资产**：自动继承本机 `agy` 的 OAuth 登录态、全局/项目级 Rules、Skills、Hooks 与 MCP Servers。
 - **分屏与居中双浮窗布局**：支持右侧/左侧分屏与居中双浮窗实时切换（`:AgyLayout` / `gl`），内置高度自适应输入框、思考链折叠（`zt`）、Tool/Plan 实时执行进度以及面板关闭后的后台完成通知。
-- **`@` 上下文引用与 `/` 斜杠指令补全**：输入框原生支持模糊补全 `@buffer`、`@diagnostics`、`@file`、`@file#L10-L20`、`@dir/` 与 `@rules:*`，同时聚合本地快捷指令（`/model`、`/mode`、`/effort`、`/new`、`/fork`、`/sessions` 等）与服务端暴露的 CLI 指令及 Skills。
+- **`@` 上下文引用与 `/` 斜杠指令补全**：输入窗正上方浮窗实时模糊补全 `@buffer`、`@diagnostics`、`@file`、`@file#L10-L20`、`@dir/`（支持目录逐级下钻）与 `@rules:*`，同时聚合本地快捷指令（`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/new`、`/fork`、`/sessions` 等）与服务端暴露的 CLI 指令及 Skills。
+- **5h / 7w 账号额度实时显示**：对话窗 Winbar 与浮窗标题栏实时展示当前所选模型分组的剩余额度（`5h XX% · 7w YY%`）并在低余量时变色告警；执行 `:AgyUsage` / `/usage` 可打开全分组进度条与本地重置时间详情浮窗。
+- **交互式 `ask_question` 与权限审批浮窗**：居中圆角浮窗承接权限审批（`1-9`、`y`/`n`、`<CR>`、`<Esc>`）以及 Agent 发起的 `ask_question` 问答（单选 `1-9` 直选、多选 `<Space>` 勾选、`o` 自定义输入、多题进度导航、`ga` 随时重开）。
+- **高频工程增强**：跨会话输入历史持久化（`stdpath("state")/agy/history.json`）、代码块一键复制（`gy`）、Tool 完整输入输出与 Diff 浮窗预览（`K`）、`:AgyRestart` 进程重启、`DirChanged` 工作区同步与 `:checkhealth agy` 环境诊断。
 - **深度贴合 Neovim Buffer 工作流**：
   - 一键采集当前文件、Visual 选区或 LSP Diagnostics 发送给 Agent（`:AgySend`、`:AgyDiag`）。
   - 接管 `fs/read_text_file`，优先读取 Neovim 内存中包含未保存修改的 Buffer。
@@ -64,6 +67,8 @@
 		"AgyModel",
 		"AgyMode",
 		"AgyEffort",
+		"AgyUsage",
+		"AgyRestart",
 		"AgyCancel",
 		"AgyLog",
 	},
@@ -113,6 +118,14 @@ require("agy").setup({
 	env = nil, -- 透传给子进程的额外环境变量 table<string, string>
 	stderr_max_lines = 500, -- 内存中保留的 stderr 诊断日志最大行数
 	auto_checktime = true, -- fs/write_text_file 落盘后自动刷新已打开的干净 Buffer
+	usage = {
+		auto_refresh = true, -- 打开面板与每轮对话结束后按冷却时间异步刷新 5h/7w 配额
+		ttl_sec = 120, -- 后台 `agy usage --json` 请求冷却间隔（秒）
+	},
+	history = {
+		persist = true, -- 持久化输入历史至 `stdpath("state")/agy/history.json`
+		max_items = 100, -- 最多保留的输入历史条数
+	},
 	ui = {
 		layout = "split", -- 面板布局："split" | "float"
 		position = "right", -- split 布局停靠方向："right" | "left"
@@ -147,6 +160,10 @@ require("agy").setup({
 		sessions = "gs", -- 加载历史 CLI 会话
 		fork = "gf", -- 分叉当前会话
 		new_session = "gn", -- 新建会话
+		answer_question = "ga", -- 重开挂起的 `ask_question` 交互浮窗
+		copy_code = "gy", -- 复制光标所在或最近代码块
+		inspect_tool = "K", -- 查看 Tool 调用完整输入输出与 Diff
+		usage = "gu", -- 打开 5h/7w 配额详情浮窗
 	},
 })
 ```
@@ -212,6 +229,8 @@ require("lualine").setup({
 | `:AgyModel` | 动态切换可用模型 |
 | `:AgyMode` | 动态切换执行模式（`default` / `accept-edits` / `auto` / `plan`） |
 | `:AgyEffort` | 动态切换思考强度（`thought_level`） |
+| `:AgyUsage` | 打开 5h / 7w 账号配额详情浮窗 |
+| `:AgyRestart` | 重启 `agy acp` 后台进程并新建会话 |
 | `:AgyCancel` | 中断当前轮次与挂起的权限审批弹窗 |
 | `:AgyLog` | 打开只读分屏查看 `agy acp` 进程的 `stderr` 诊断日志 |
 
@@ -221,17 +240,22 @@ require("lualine").setup({
 | :--- | :--- | :--- |
 | `<CR>` | Normal（输入框） | 发送 Prompt |
 | `<C-s>` | Insert（输入框） | 发送 Prompt |
-| `<C-p>` / `<C-n>` | Insert（输入框） | 翻阅 Prompt 历史记录（补全菜单打开时用于上下选择） |
+| `<C-p>` / `<C-n>` | Insert（输入框） | 翻阅持久化 Prompt 历史（补全弹窗开启时用于上下选择） |
 | `<Tab>` | Normal | 在对话窗与输入窗间切换焦点 |
 | `q` | Normal | 关闭面板并恢复先前窗口焦点 |
 | `gl` | Normal | 切换分屏 / 居中浮窗布局 |
 | `zt` | Normal | 展开 / 折叠思考过程 |
+| `gy` | Normal（对话窗） | 复制光标所在（或最近）围栏代码块 |
+| `K` | Normal（对话窗） | 浮窗预览 Tool 完整输入输出与 Diff |
+| `gu` | Normal | 打开 5h / 7w 配额详情浮窗 |
+| `ga` | Normal | 重开当前挂起的 `ask_question` 交互浮窗 |
 | `<C-g>` | Normal / Insert | 附加工作区文件或已打开 Buffer 作为上下文 |
 | `gx` | Normal | 清空已暂存的上下文附件 |
 | `<C-c>` | Normal / Insert | 中断当前执行轮次 |
 | `gm` / `gM` / `gt` | Normal | 切换模型 / 执行模式 / 思考强度 |
 | `gs` / `gf` / `gn` | Normal | 加载历史会话 / 分叉会话 / 新建会话 |
 | `1-9` / `y` / `n` / `<Esc>` | 权限审批浮窗 | 选择对应项 / 允许本次 / 拒绝本次 / 取消 |
+| `1-9` / `<Space>` / `o` / `<Esc>` | 问答交互浮窗 | 单选直选 / 多选勾选 / 自定义输入 / 隐藏（`ga` 重开） |
 
 ### `@` 上下文引用与 `/` 斜杠指令
 
@@ -244,7 +268,7 @@ require("lualine").setup({
   - `@dir/` — 引用工作区目录路径
   - `@rules:<name>` — 嵌入项目或全局规则文件（`AGENTS.md`、`.agents/rules/*.md`、`~/.gemini/config/rules/*.md`）
 - **`/` 斜杠指令**：
-  - **本地快捷指令**：`/new`、`/clear`、`/fork`、`/sessions`、`/model`、`/mode`、`/effort`、`/cancel`、`/log`
+  - **本地快捷指令**：`/new`、`/clear`、`/fork`、`/sessions`、`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/cancel`、`/log`
   - **服务端指令与 Skills**：自动同步自 `agy acp` 的 `available_commands_update` 推送列表
 
 ---

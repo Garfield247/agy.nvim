@@ -10,6 +10,8 @@ h.run_suite("mentions_spec", {
 		function()
 			h.assert_eq("switch_model", mentions.match_local_command("/model").action)
 			h.assert_eq("new_session", mentions.match_local_command("  /clear  ").action)
+			h.assert_eq("show_usage", mentions.match_local_command("/usage").action)
+			h.assert_eq("restart", mentions.match_local_command("/restart").action)
 			-- 故障证伪用例：服务端技能/指令如 /plan 或带参数的 /code-review 绝不能被本地拦截
 			h.assert_eq(nil, mentions.match_local_command("/plan"))
 			h.assert_eq(nil, mentions.match_local_command("/code-review src/main.go"))
@@ -85,7 +87,7 @@ h.run_suite("mentions_spec", {
 	{
 		"chat_submit_intercepts_local_slash_and_resolves_at_mentions",
 		function()
-			config.setup({ ui = { auto_warmup = false } })
+			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
 			local sess = session_mod.new({ cwd = "/Users/garfield/Documents/code/agy.nvim" })
 			local prompted_payload = nil
 			sess.prompt = function(_, blocks, display_text)
@@ -122,7 +124,7 @@ h.run_suite("mentions_spec", {
 	{
 		"ac_popup_fuzzy_update_dir_drilldown_and_local_command_instant_exec",
 		function()
-			config.setup({ ui = { layout = "float", auto_warmup = false } })
+			config.setup({ ui = { layout = "float", auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
 			local sess = session_mod.new({ cwd = "/Users/garfield/Documents/code/agy.nvim" })
 			sess.available_commands = {
 				{ name = "code-review", description = "Review code" },
@@ -147,6 +149,9 @@ h.run_suite("mentions_spec", {
 				return "i"
 			end
 			ui:_update_ac_popup()
+			h.wait_until(function()
+				return ui.ac_popup:is_open()
+			end, 2000)
 			h.assert_true(ui.ac_popup:is_open(), "ac_popup must open for fuzzy @ui/ch")
 			local first = ui.ac_popup:current_item()
 			h.assert_true(first ~= nil and first.abbr:find("chat.lua", 1, true) ~= nil, "fuzzy @ui/ch must rank chat.lua first")
@@ -194,6 +199,29 @@ h.run_suite("mentions_spec", {
 			vim.fn.mode = orig_mode
 			ui:close()
 			config.setup({})
+		end,
+	},
+	{
+		"async_workspace_scan_populates_cache_without_blocking",
+		function()
+			mentions.clear_cache()
+			local dir = vim.fn.tempname()
+			vim.fn.mkdir(dir .. "/pkg", "p")
+			local fp = dir .. "/pkg/hello.lua"
+			local f = assert(io.open(fp, "wb"))
+			f:write("return 1\n")
+			f:close()
+
+			local done_files = nil
+			mentions.scan_workspace_async(dir, function(files)
+				done_files = files
+			end)
+			h.wait_until(function()
+				return done_files ~= nil
+			end, 4000)
+			h.assert_true(vim.tbl_contains(done_files, "pkg/hello.lua"), "async scan must return pkg/hello.lua")
+
+			vim.fn.delete(dir, "rf")
 		end,
 	},
 })

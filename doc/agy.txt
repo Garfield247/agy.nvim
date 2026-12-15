@@ -32,6 +32,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 :AgyMode                Switch execution mode (`default`/`accept-edits`/
                         `auto`/`plan`).
 :AgyEffort              Switch thinking level (`thought_level`).
+:AgyUsage               Open 5h / 7w account quota usage floating modal.
+:AgyRestart             Restart the `agy acp` process and start a fresh session.
 :AgyCancel              Cancel the active turn and pending permissions.
 :AgyLog                 Open a scratch split with `agy acp` stderr logs.
 
@@ -43,6 +45,14 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
         cmd = "agy",
         args = { "acp", "--process-per-session" },
         auto_checktime = true,
+        usage = {
+            auto_refresh = true,
+            ttl_sec = 120,
+        },
+        history = {
+            persist = true,
+            max_items = 100,
+        },
         ui = {
             layout = "split", -- or "float"
             position = "right",
@@ -64,6 +74,10 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `<Tab>`     Switch focus between chat and prompt windows
 `gl`        Toggle between floating and split layouts
 `zt`        Toggle folding/expanding thinking blocks
+`gy`        Copy fenced code block under cursor (or nearest block)
+`K`         Inspect tool call input/output/diff details in floating preview
+`gu`        Open 5h / 7w quota usage modal
+`ga`        Re-open pending `ask_question` interactive modal
 `<C-g>`     Attach workspace file or open buffer as context (Normal & Insert)
 `gx`        Clear staged context attachments
 `<C-c>`     Cancel active turn
@@ -75,10 +89,11 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `gn`        New session
 `<CR>`      Send prompt (in prompt buffer Normal mode)
 `<C-s>`     Send prompt (in prompt buffer Insert mode)
-`/`         Auto-complete CLI commands, local actions (`/model`, `/new`, ...), and skills
+`/`         Auto-complete CLI commands, local actions (`/model`, `/usage`, ...), and skills
 `@`         Auto-complete and embed `@file`, `@file#L10-L20`, `@dir/`, `@buffer`, `@diagnostics`, `@rules:*`
 `<C-j>/<C-k>` Navigate items in `/` or `@` completion popup (`<Tab>`/`<CR>` apply, `<C-e>` hide)
-`<C-p>/<C-n>` Cycle prompt history (or navigate completion menu when visible)
+`<C-p>/<C-n>` Cycle persistent prompt history (or navigate completion menu when visible)
 `<1-9>/y/n` Approve/deny in floating permission dialog (`<Esc>` cancels)
+`<1-9>/<Space>/o` Answer single/multi-select `ask_question` prompts (`o` for custom text)
 
 vim:tw=78:ts=8:ft=help:norl:

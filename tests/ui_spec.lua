@@ -36,7 +36,7 @@ h.run_suite("ui_spec", {
 	{
 		"chat_render_thoughts_folding_extmarks_and_focus_restore",
 		function()
-			config.setup({ ui = { auto_warmup = false } })
+			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
 			highlights.setup()
 
 			local sess = session_mod.new({ cwd = vim.uv.cwd() })
@@ -81,6 +81,15 @@ h.run_suite("ui_spec", {
 			h.assert_eq(false, vim.b[ui.input_buf].autopairs_enabled, "autopairs disabled")
 			h.assert_eq("agy_prompt", vim.bo[ui.input_buf].filetype)
 			h.assert_eq("", vim.wo[ui.input_win].statuscolumn)
+
+			-- 去硬编码回归：不能劫持用户原生的 S 键
+			local has_s_map = false
+			for _, m in ipairs(vim.api.nvim_buf_get_keymap(ui.chat_buf, "n")) do
+				if m.lhs == "S" then
+					has_s_map = true
+				end
+			end
+			h.assert_true(not has_s_map, "chat_buf must not override S keymap")
 
 			-- 测试输入历史导航与自适应高度
 			ui.prompt_history = { "first question", "second\nmultiline\nquestion\nline4" }
@@ -137,7 +146,11 @@ h.run_suite("ui_spec", {
 	{
 		"float_layout_geometry_relayout_toggle_and_background_notify",
 		function()
-			config.setup({ ui = { layout = "float", auto_warmup = false, notify_on_background_done = true } })
+			config.setup({
+				ui = { layout = "float", auto_warmup = false, notify_on_background_done = true },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+			})
 			local sess = session_mod.new({ cwd = vim.uv.cwd() })
 			local geom = chat_mod.compute_float_geometry(3)
 			h.assert_true(geom.width >= 46, "float width >= 46")
@@ -199,6 +212,36 @@ h.run_suite("ui_spec", {
 			end, 1000)
 
 			config.setup({})
+		end,
+	},
+	{
+		"extract_code_block_at_cursor_and_fallback",
+		function()
+			local lines = {
+				"Intro text",
+				"```lua",
+				"local a = 1",
+				"return a",
+				"```",
+				"Middle text",
+				"```go",
+				"fmt.Println(1)",
+				"```",
+			}
+			local code1, lang1 = chat_mod.extract_code_block_at(lines, 3)
+			h.assert_eq("local a = 1\nreturn a", code1)
+			h.assert_eq("lua", lang1)
+
+			-- 光标位于两个代码块之间时取上方最近块
+			local code2 = chat_mod.extract_code_block_at(lines, 6)
+			h.assert_eq("local a = 1\nreturn a", code2)
+
+			-- 光标位于顶部纯文本时回退最后一个代码块
+			local code3 = chat_mod.extract_code_block_at(lines, 1)
+			h.assert_eq("fmt.Println(1)", code3)
+
+			-- 无代码块返回 nil
+			h.assert_eq(nil, chat_mod.extract_code_block_at({ "plain text" }, 1))
 		end,
 	},
 })

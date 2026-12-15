@@ -1,10 +1,13 @@
 -- 双窗流式 Chat UI：Extmark 高亮渲染、思考折叠、动态 Spinner、自适应高度输入窗与斜杠自动补全
 local ac_popup_mod = require("agy.ui.ac_popup")
+local ask_question_ui = require("agy.ui.ask_question")
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
+local history_mod = require("agy.history")
 local mentions = require("agy.mentions")
 local select_ui = require("agy.ui.select")
 local status = require("agy.ui.status")
+local usage_mod = require("agy.usage")
 
 local M = {}
 
@@ -100,7 +103,8 @@ function M.render_turns(session, opts)
 		push("Ready. Write a prompt below or run `:AgySend` from any code buffer.", "AgyThoughtText")
 		push("", nil)
 		push("  gm Model · gM Mode · gt Thinking · gs Sessions · gf Fork · gn New", "AgyPlaceholder")
-		push("  zt Fold Thinking · <C-g> Attach File · gx Clear Attach · <Tab> Switch Pane", "AgyPlaceholder")
+		push("  zt Fold Thinking · gy Copy Code · K Tool Detail · gu Usage · ga Answer", "AgyPlaceholder")
+		push("  <C-g> Attach File · gx Clear Attach · gl Layout · <Tab> Switch Pane", "AgyPlaceholder")
 		return lines, marks
 	end
 
@@ -209,6 +213,8 @@ function ChatUI:_ensure_buffers()
 		vim.bo[buf].filetype = "markdown"
 		vim.bo[buf].modifiable = false
 		self.chat_buf = buf
+		self._last_lines = nil
+		self._last_marks = nil
 		self:_bind_chat_keymaps(buf)
 	end
 
@@ -237,7 +243,6 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map("Q", function()
 		self:close()
 	end, "关闭 AGY 面板")
-	map("S", "<nop>", "禁用只读对话窗保存")
 	map(km.cancel, function()
 		self.session:cancel()
 	end, "中断 AGY 当前轮次")
@@ -274,6 +279,18 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map(km.new_session, function()
 		self:run_action("new_session")
 	end, "新建 AGY 会话")
+	map(km.usage, function()
+		self:run_action("show_usage")
+	end, "查看 5h/7w 配额详情")
+	map(km.answer_question, function()
+		self:open_pending_question()
+	end, "打开挂起的 ask_question 交互浮窗")
+	map(km.copy_code, function()
+		self:copy_code_block()
+	end, "复制当前或最近代码块")
+	map(km.inspect_tool, function()
+		self:inspect_tool_under_cursor()
+	end, "查看 Tool 完整输出与 Diff")
 	map("i", function()
 		self:focus_input(true)
 	end, "跳至输入框并进入插入模式")
@@ -309,9 +326,12 @@ function ChatUI:_bind_input_keymaps(buf)
 	map("n", "Q", function()
 		self:close()
 	end, "关闭 AGY 面板")
-	map("n", "S", function()
-		self:submit_input()
-	end, "发送 Prompt 至 AGY")
+	map("n", km.answer_question, function()
+		self:open_pending_question()
+	end, "打开挂起的 ask_question 交互浮窗")
+	map("n", km.usage, function()
+		self:run_action("show_usage")
+	end, "查看 5h/7w 配额详情")
 	map("n", km.switch_pane, function()
 		self:switch_pane()
 	end, "切换至对话窗")
@@ -489,7 +509,13 @@ function ChatUI:_update_ac_popup()
 			return
 		end
 		self.ac_suppressed_col = nil
-		local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
+		local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd, function()
+			if self:is_open() and self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
+				if vim.api.nvim_get_current_win() == self.input_win and vim.fn.mode() == "i" then
+					self:_update_ac_popup()
+				end
+			end
+		end)
 		self.ac_popup:show(self.input_win, "at", at_pos, items)
 		return
 	end
@@ -674,17 +700,241 @@ function ChatUI:clear_attachments()
 	vim.notify("[AGY] Cleared staged attachments.", vim.log.levels.INFO)
 end
 
---- 从已打开 Buffer 或当前工作区文件列表选择附加为上下文
+--- 纯函数：从 Markdown 对话文本行提取光标所在或最近的围栏代码块内容
+---@param lines string[]
+---@param row_1based integer
+---@return string|nil code, string|nil lang
+function M.extract_code_block_at(lines, row_1based)
+	local blocks = {}
+	local active = nil
+	for i, line in ipairs(lines or {}) do
+		local fence_lang = line:match("^%s*```(.*)$")
+		if fence_lang then
+			if not active then
+				active = { start_row = i, lang = vim.trim(fence_lang), content = {} }
+			else
+				active.end_row = i
+				table.insert(blocks, active)
+				active = nil
+			end
+		elseif active then
+			table.insert(active.content, line)
+		end
+	end
+	if active then
+		active.end_row = #lines
+		table.insert(blocks, active)
+	end
+	if #blocks == 0 then
+		return nil, nil
+	end
+
+	-- 优先匹配光标所在块，否则回退到光标上方最近块，再回退到最后一个代码块
+	for _, b in ipairs(blocks) do
+		if row_1based >= b.start_row and row_1based <= b.end_row then
+			return table.concat(b.content, "\n"), b.lang
+		end
+	end
+	for i = #blocks, 1, -1 do
+		if blocks[i].end_row <= row_1based then
+			return table.concat(blocks[i].content, "\n"), blocks[i].lang
+		end
+	end
+	local last = blocks[#blocks]
+	return table.concat(last.content, "\n"), last.lang
+end
+
+function ChatUI:copy_code_block()
+	if not self.chat_buf or not vim.api.nvim_buf_is_valid(self.chat_buf) then
+		return
+	end
+	local lines = vim.api.nvim_buf_get_lines(self.chat_buf, 0, -1, false)
+	local row = 1
+	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+		row = vim.api.nvim_win_get_cursor(self.chat_win)[1]
+	end
+	local code = M.extract_code_block_at(lines, row)
+	if not code or code == "" then
+		vim.notify("[AGY] No code block found in chat.", vim.log.levels.INFO)
+		return
+	end
+	pcall(vim.fn.setreg, "+", code)
+	pcall(vim.fn.setreg, '"', code)
+	local line_cnt = #vim.split(code, "\n", { plain = true })
+	vim.notify(string.format("[AGY] Copied %d line(s) from code block.", line_cnt), vim.log.levels.INFO)
+end
+
+---@param tool AgyToolView
+local function open_tool_detail_modal(tool)
+	highlights.setup()
+	local out_lines = {
+		"# " .. tostring(tool.title or tool.id),
+		"",
+		string.format("- **ID**: `%s`", tostring(tool.id)),
+		string.format("- **Kind**: `%s`", tostring(tool.kind or "tool")),
+		string.format("- **Status**: `%s`", tostring(tool.status or "unknown")),
+	}
+	if type(tool.locations) == "table" and #tool.locations > 0 then
+		local locs = {}
+		for _, loc in ipairs(tool.locations) do
+			if type(loc) == "table" and loc.path then
+				table.insert(locs, tostring(loc.path))
+			end
+		end
+		if #locs > 0 then
+			table.insert(out_lines, "- **Locations**: `" .. table.concat(locs, "`, `") .. "`")
+		end
+	end
+
+	local function append_section(heading, val, fence_lang)
+		if val == nil then
+			return
+		end
+		table.insert(out_lines, "")
+		table.insert(out_lines, "## " .. heading)
+		table.insert(out_lines, "")
+		table.insert(out_lines, "```" .. (fence_lang or ""))
+		local text = type(val) == "string" and val or vim.inspect(val)
+		for _, l in ipairs(vim.split(text, "\n", { plain = true })) do
+			table.insert(out_lines, l)
+		end
+		table.insert(out_lines, "```")
+	end
+
+	if tool.raw_input ~= nil then
+		local encoded = type(tool.raw_input) == "table" and vim.json.encode(tool.raw_input) or tostring(tool.raw_input)
+		append_section("Input", encoded, "json")
+	end
+
+	if type(tool.raw_content) == "table" and #tool.raw_content > 0 then
+		for _, item in ipairs(tool.raw_content) do
+			if type(item) == "table" then
+				if item.type == "diff" then
+					local diff_txt = string.format(
+						"--- %s\n+++ %s\n- %s\n+ %s",
+						tostring(item.path or "old"),
+						tostring(item.path or "new"),
+						tostring(item.oldText or ""),
+						tostring(item.newText or "")
+					)
+					append_section("Diff: " .. tostring(item.path or ""), diff_txt, "diff")
+				elseif item.type == "content" and type(item.content) == "table" and item.content.text then
+					append_section("Content", item.content.text, "")
+				end
+			end
+		end
+	end
+
+	if tool.raw_output ~= nil then
+		append_section("Output", tool.raw_output, type(tool.raw_output) == "table" and "json" or "")
+	end
+
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "wipe"
+	vim.bo[buf].buflisted = false
+	vim.bo[buf].filetype = "markdown"
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, out_lines)
+	vim.bo[buf].modifiable = false
+
+	local width = math.min(100, math.max(56, vim.o.columns - 10))
+	local height = math.min(vim.o.lines - 8, math.max(12, #out_lines + 1))
+	local win = vim.api.nvim_open_win(buf, true, {
+		relative = "editor",
+		width = width,
+		height = height,
+		row = math.max(1, math.floor((vim.o.lines - height) / 2) - 1),
+		col = math.max(1, math.floor((vim.o.columns - width) / 2)),
+		style = "minimal",
+		border = "rounded",
+		title = " 󰒓 Tool Detail (q/<Esc> close) ",
+		title_pos = "center",
+		zindex = 210,
+	})
+	vim.wo[win].wrap = true
+	vim.wo[win].linebreak = true
+	vim.wo[win].winhighlight = "Normal:NormalFloat,FloatBorder:AgyFloatBorder,FloatTitle:AgyWinbarTitle"
+
+	for _, lhs in ipairs({ "q", "<Esc>" }) do
+		vim.keymap.set("n", lhs, function()
+			if vim.api.nvim_win_is_valid(win) then
+				pcall(vim.api.nvim_win_close, win, true)
+			end
+		end, { buffer = buf, silent = true, nowait = true })
+	end
+end
+
+function ChatUI:inspect_tool_under_cursor()
+	local all_tools = {}
+	for _, turn in ipairs(self.session.turns or {}) do
+		for _, t in ipairs(turn.tools or {}) do
+			table.insert(all_tools, t)
+		end
+	end
+	if #all_tools == 0 then
+		vim.notify("[AGY] No tool calls in current session.", vim.log.levels.INFO)
+		return
+	end
+
+	local matched = nil
+	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+		local cur_line = vim.api.nvim_get_current_line()
+		for _, t in ipairs(all_tools) do
+			if t.title and cur_line:find(t.title, 1, true) then
+				matched = t
+			end
+		end
+	end
+
+	if matched then
+		open_tool_detail_modal(matched)
+		return
+	end
+	if #all_tools == 1 then
+		open_tool_detail_modal(all_tools[1])
+		return
+	end
+
+	select_ui.open(all_tools, {
+		prompt = "󰒓 Select Tool Call to Inspect",
+		filterable = #all_tools > 8,
+		initial_index = #all_tools,
+		format_item = function(item)
+			return string.format("%s (%s)", tostring(item.title or item.id), tostring(item.status or ""))
+		end,
+	}, function(choice)
+		if choice then
+			open_tool_detail_modal(choice)
+		end
+	end)
+end
+
+function ChatUI:open_pending_question()
+	local pending = self.session.pending_ask_question
+	if not pending then
+		vim.notify("[AGY] No pending ask_question in current session.", vim.log.levels.INFO)
+		return
+	end
+	ask_question_ui.prompt(pending, function(prompt_text, display_text)
+		if prompt_text and prompt_text ~= "" then
+			self.session:_clear_pending_ask()
+			self:open(false)
+			self.session:prompt(prompt_text, display_text)
+		end
+	end)
+end
+
+--- 从已打开 Buffer 或异步工作区文件列表选择附加为上下文
 function ChatUI:pick_file_attachment()
 	local seen = {}
-	local candidates = {}
+	local open_candidates = {}
 
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" then
 			local name = vim.api.nvim_buf_get_name(buf)
 			if name ~= "" and not seen[name] then
 				seen[name] = true
-				table.insert(candidates, {
+				table.insert(open_candidates, {
 					label = "● " .. vim.fn.fnamemodify(name, ":.") .. " (open buffer)",
 					path = name,
 					buf = buf,
@@ -694,51 +944,49 @@ function ChatUI:pick_file_attachment()
 	end
 
 	local cwd = self.session.cwd
-	local files = vim.fn.globpath(cwd, "**/*", false, true)
-	local added = 0
-	for _, path in ipairs(files) do
-		if added >= 80 then
-			break
+	mentions.scan_workspace_async(cwd, function(files)
+		local candidates = vim.deepcopy(open_candidates)
+		for _, rel in ipairs(files or {}) do
+			local abs = vim.fs.joinpath(cwd, rel)
+			if not seen[abs] then
+				seen[abs] = true
+				table.insert(candidates, {
+					label = "  " .. rel,
+					path = abs,
+					buf = nil,
+				})
+			end
 		end
-		if vim.fn.isdirectory(path) == 0 and not seen[path] and not path:find("/.git/", 1, true) then
-			seen[path] = true
-			added = added + 1
-			table.insert(candidates, {
-				label = "  " .. vim.fn.fnamemodify(path, ":."),
-				path = path,
-				buf = nil,
-			})
-		end
-	end
 
-	if #candidates == 0 then
-		vim.notify("[AGY] No workspace files found to attach.", vim.log.levels.INFO)
-		return
-	end
-
-	select_ui.open(candidates, {
-		prompt = "󰈙 AGY Attach File Context",
-		filterable = true,
-		format_item = function(item)
-			return item.label
-		end,
-	}, function(choice)
-		if not choice then
+		if #candidates == 0 then
+			vim.notify("[AGY] No workspace files found to attach.", vim.log.levels.INFO)
 			return
 		end
-		local context = require("agy.context")
-		local target_buf = choice.buf
-		local temp_loaded = false
-		if not target_buf then
-			target_buf = vim.fn.bufadd(choice.path)
-			vim.fn.bufload(target_buf)
-			temp_loaded = true
-		end
-		local block, tag = context.collect_buffer(target_buf)
-		if temp_loaded then
-			pcall(vim.api.nvim_buf_delete, target_buf, { force = false })
-		end
-		self:attach_context({ block }, { tag }, false)
+
+		select_ui.open(candidates, {
+			prompt = "󰈙 AGY Attach File Context",
+			filterable = true,
+			format_item = function(item)
+				return item.label
+			end,
+		}, function(choice)
+			if not choice then
+				return
+			end
+			local context = require("agy.context")
+			local target_buf = choice.buf
+			local temp_loaded = false
+			if not target_buf then
+				target_buf = vim.fn.bufadd(choice.path)
+				vim.fn.bufload(target_buf)
+				temp_loaded = true
+			end
+			local block, tag = context.collect_buffer(target_buf)
+			if temp_loaded then
+				pcall(vim.api.nvim_buf_delete, target_buf, { force = false })
+			end
+			self:attach_context({ block }, { tag }, false)
+		end)
 	end)
 end
 
@@ -814,6 +1062,51 @@ function ChatUI:_update_winbars()
 	end
 end
 
+---@param session AgySession
+---@return boolean
+local function has_active_body_spinner(session)
+	for _, turn in ipairs(session.turns or {}) do
+		if turn.role == "assistant" then
+			if not turn.stop_reason and (not turn.text or turn.text == "") then
+				return true
+			end
+			for _, step in ipairs(turn.plan or {}) do
+				if step.status == "in_progress" then
+					return true
+				end
+			end
+			for _, tool in ipairs(turn.tools or {}) do
+				if tool.status == "in_progress" then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+---@param prev_lines string[]|nil
+---@param next_lines string[]
+---@param prev_marks AgyLineMark[]|nil
+---@param next_marks AgyLineMark[]
+---@return boolean
+local function render_snapshot_equal(prev_lines, next_lines, prev_marks, next_marks)
+	if not prev_lines or not prev_marks or #prev_lines ~= #next_lines or #prev_marks ~= #next_marks then
+		return false
+	end
+	for i = 1, #next_lines do
+		if prev_lines[i] ~= next_lines[i] then
+			return false
+		end
+	end
+	for i = 1, #next_marks do
+		if prev_marks[i].line ~= next_marks[i].line or prev_marks[i].hl ~= next_marks[i].hl then
+			return false
+		end
+	end
+	return true
+end
+
 ---@param self AgyChatUI
 function ChatUI:_sync_spinner()
 	local active = self.session.phase == "RUNNING" or self.session.phase == "CONNECTING"
@@ -839,7 +1132,12 @@ function ChatUI:_sync_spinner()
 					return
 				end
 				if self:is_open() then
-					self:flush_render()
+					-- 正文区无动效行时仅刷新 Winbar，避免每 100ms 触发 Treesitter 全量重解析
+					if has_active_body_spinner(self.session) then
+						self:flush_render()
+					else
+						self:_update_winbars()
+					end
 				else
 					-- 面板收起后台运行时，驱动状态栏重绘以保持 Lualine 动效刷新
 					pcall(vim.cmd, "redrawstatus")
@@ -881,24 +1179,29 @@ function ChatUI:flush_render()
 		collapse_thoughts = self.collapse_thoughts,
 		spinner_idx = self.spinner_idx,
 	})
-	vim.bo[self.chat_buf].modifiable = true
-	vim.api.nvim_buf_set_lines(self.chat_buf, 0, -1, false, lines)
-	vim.bo[self.chat_buf].modifiable = false
 
-	vim.api.nvim_buf_clear_namespace(self.chat_buf, chat_ns, 0, -1)
-	for _, m in ipairs(marks) do
-		if m.line >= 0 and m.line < #lines then
-			vim.api.nvim_buf_set_extmark(self.chat_buf, chat_ns, m.line, 0, {
-				line_hl_group = m.hl,
-				end_row = m.line,
-				end_col = #lines[m.line + 1],
-				hl_group = m.hl,
-			})
+	if not render_snapshot_equal(self._last_lines, lines, self._last_marks, marks) then
+		self._last_lines = lines
+		self._last_marks = marks
+		vim.bo[self.chat_buf].modifiable = true
+		vim.api.nvim_buf_set_lines(self.chat_buf, 0, -1, false, lines)
+		vim.bo[self.chat_buf].modifiable = false
+
+		vim.api.nvim_buf_clear_namespace(self.chat_buf, chat_ns, 0, -1)
+		for _, m in ipairs(marks) do
+			if m.line >= 0 and m.line < #lines then
+				vim.api.nvim_buf_set_extmark(self.chat_buf, chat_ns, m.line, 0, {
+					line_hl_group = m.hl,
+					end_row = m.line,
+					end_col = #lines[m.line + 1],
+					hl_group = m.hl,
+				})
+			end
 		end
-	end
 
-	if at_bottom and self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
-		vim.api.nvim_win_set_cursor(self.chat_win, { math.max(1, #lines), 0 })
+		if at_bottom and self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+			vim.api.nvim_win_set_cursor(self.chat_win, { math.max(1, #lines), 0 })
+		end
 	end
 	self:_update_winbars()
 end
@@ -1145,9 +1448,20 @@ function ChatUI:open(focus_input, layout_override)
 		vim.api.nvim_set_current_win(cwin)
 	end
 
-	-- 后台静默预热会话：面板立即可见，Winbar 模型/模式与斜杠命令自动就绪
-	if cfg.auto_warmup and self.session.phase == "IDLE" and not self.session.session_id then
-		self.session:ensure_session(function() end)
+	-- 后台静默预热工作区文件索引、会话与 5h/7w 配额：面板立即可见，Winbar 信息自动就绪
+	mentions.scan_workspace_async(self.session.cwd)
+	local root_cfg = config.get()
+	if cfg.auto_warmup then
+		if self.session.phase == "IDLE" and not self.session.session_id then
+			self.session:ensure_session(function() end)
+		end
+	end
+	if root_cfg.usage and root_cfg.usage.auto_refresh then
+		usage_mod.fetch({
+			ttl_sec = root_cfg.usage.ttl_sec,
+			cmd = root_cfg.cmd,
+			env = root_cfg.env,
+		})
 	end
 end
 
@@ -1253,8 +1567,12 @@ function ChatUI:submit_input()
 		return
 	end
 
-	if text ~= "" and self.prompt_history[#self.prompt_history] ~= text then
-		table.insert(self.prompt_history, text)
+	if text ~= "" then
+		local h_cfg = config.get().history
+		history_mod.push(self.prompt_history, text, h_cfg and h_cfg.max_items or 100)
+		if h_cfg and h_cfg.persist then
+			history_mod.save(self.prompt_history)
+		end
 	end
 	self.history_cursor = 0
 	self.draft_backup = ""
@@ -1325,6 +1643,12 @@ end
 ---@param handlers table<string, fun()>|nil
 ---@return AgyChatUI
 function M.new(session, handlers)
+	local root_cfg = config.get()
+	local initial_history = {}
+	if root_cfg.history and root_cfg.history.persist then
+		initial_history = history_mod.load(root_cfg.history.max_items)
+	end
+
 	local ui = setmetatable({
 		session = session,
 		chat_buf = nil,
@@ -1333,23 +1657,31 @@ function M.new(session, handlers)
 		input_win = nil,
 		prev_win = nil,
 		prev_buf = nil,
-		layout = config.get().ui.layout or "split",
+		layout = root_cfg.ui.layout or "split",
 		ac_popup = ac_popup_mod.new(),
 		ac_suppressed_col = nil,
 		flush_timer = nil,
 		spinner_timer = nil,
 		spinner_idx = 1,
 		render_dirty = false,
-		collapse_thoughts = config.get().ui.collapse_thoughts,
+		_last_lines = nil,
+		_last_marks = nil,
+		collapse_thoughts = root_cfg.ui.collapse_thoughts,
 		staged_attachments = {},
 		staged_tags = {},
-		prompt_history = {},
+		prompt_history = initial_history,
 		history_cursor = 0,
 		draft_backup = "",
 		handlers = handlers or {},
 	}, ChatUI)
 
 	active_ui_instance = ui
+	usage_mod.on_update(function()
+		if ui:is_open() then
+			ui:_update_winbars()
+		end
+	end)
+
 	session:subscribe(function(event, payload)
 		if event == "error" then
 			vim.notify("[AGY] " .. tostring(payload), vim.log.levels.ERROR)
@@ -1357,14 +1689,36 @@ function M.new(session, handlers)
 		if event == "phase" then
 			ui:_sync_spinner()
 		end
-		if event == "update" and payload == "prompt_done" and not ui:is_open() and config.get().ui.notify_on_background_done then
-			local last = session.turns[#session.turns]
-			local snippet = last and last.text and vim.trim(last.text):gsub("%s+", " ") or ""
-			if #snippet > 72 then
-				snippet = snippet:sub(1, 71) .. "…"
+		if event == "ask_question" and type(payload) == "table" then
+			ask_question_ui.prompt(payload, function(prompt_text, display_text)
+				if prompt_text and prompt_text ~= "" then
+					session:_clear_pending_ask()
+					ui:open(false)
+					session:prompt(prompt_text, display_text)
+				end
+			end)
+		end
+		if event == "ask_question_resolved" then
+			ask_question_ui.close_if_id(payload)
+		end
+		if event == "update" and payload == "prompt_done" then
+			local cur_cfg = config.get()
+			if cur_cfg.usage and cur_cfg.usage.auto_refresh then
+				usage_mod.fetch({
+					ttl_sec = cur_cfg.usage.ttl_sec,
+					cmd = cur_cfg.cmd,
+					env = cur_cfg.env,
+				})
 			end
-			local suffix = snippet ~= "" and (": " .. snippet) or ""
-			vim.notify("[AGY] Background turn finished" .. suffix, vim.log.levels.INFO)
+			if not ui:is_open() and cur_cfg.ui.notify_on_background_done then
+				local last = session.turns[#session.turns]
+				local snippet = last and last.text and vim.trim(last.text):gsub("%s+", " ") or ""
+				if #snippet > 72 then
+					snippet = snippet:sub(1, 71) .. "…"
+				end
+				local suffix = snippet ~= "" and (": " .. snippet) or ""
+				vim.notify("[AGY] Background turn finished" .. suffix, vim.log.levels.INFO)
+			end
 		end
 		if ui:is_open() then
 			ui:schedule_render()

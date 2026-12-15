@@ -9,10 +9,15 @@ local M = {}
 
 ---@class AgyToolView
 ---@field id string
+---@field name string|nil
 ---@field title string
 ---@field kind string
 ---@field status string
 ---@field summary string|nil
+---@field raw_input any
+---@field raw_output any
+---@field raw_content table[]|nil
+---@field locations table[]|nil
 
 ---@class AgyTurnView
 ---@field role "user"|"assistant"
@@ -22,6 +27,10 @@ local M = {}
 ---@field tool_index table<string, integer>
 ---@field plan table[]
 ---@field stop_reason string|nil
+
+---@class AgyPendingAskQuestion
+---@field id string
+---@field questions table[]
 
 ---@class AgySession
 ---@field cwd string
@@ -38,6 +47,8 @@ local M = {}
 ---@field usage { used: integer, size: integer }
 ---@field turns AgyTurnView[]
 ---@field inflight_prompts integer
+---@field pending_ask_question AgyPendingAskQuestion|nil
+---@field seen_ask_ids table<string, boolean>
 ---@field rpc AgyRpcClient|nil
 ---@field broker AgyBroker
 ---@field connect_waiters fun(err: table|nil)[]
@@ -209,29 +220,70 @@ function Session:_handle_session_update(params)
 		local turn = self:_ensure_assistant_turn()
 		local tid = tostring(u.toolCallId or ("tool-" .. tostring(#turn.tools + 1)))
 		local idx = turn.tool_index[tid]
+		local tool
 		if not idx then
-			table.insert(turn.tools, {
+			tool = {
 				id = tid,
+				name = type(u.name) == "string" and u.name or nil,
 				title = tostring(u.title or tid),
 				kind = tostring(u.kind or "tool"),
 				status = tostring(u.status or "pending"),
 				summary = summarize_tool_content(u.content),
-			})
+				raw_input = u.rawInput or u.args,
+				raw_output = u.rawOutput,
+				raw_content = type(u.content) == "table" and u.content or nil,
+				locations = type(u.locations) == "table" and u.locations or nil,
+			}
+			table.insert(turn.tools, tool)
 			turn.tool_index[tid] = #turn.tools
 		else
-			local t = turn.tools[idx]
+			tool = turn.tools[idx]
+			if type(u.name) == "string" and u.name ~= "" then
+				tool.name = u.name
+			end
 			if type(u.title) == "string" and u.title ~= "" then
-				t.title = u.title
+				tool.title = u.title
 			end
 			if type(u.kind) == "string" and u.kind ~= "" then
-				t.kind = u.kind
+				tool.kind = u.kind
 			end
 			if type(u.status) == "string" and u.status ~= "" then
-				t.status = u.status
+				tool.status = u.status
+			end
+			if u.rawInput ~= nil or u.args ~= nil then
+				tool.raw_input = u.rawInput or u.args
+			end
+			if u.rawOutput ~= nil then
+				tool.raw_output = u.rawOutput
+			end
+			if type(u.content) == "table" then
+				tool.raw_content = u.content
+			end
+			if type(u.locations) == "table" then
+				tool.locations = u.locations
 			end
 			local summary = summarize_tool_content(u.content)
 			if summary then
-				t.summary = summary
+				tool.summary = summary
+			end
+		end
+
+		local is_ask = tool.name == "ask_question" or tool.title == "Run ask_question"
+		if is_ask then
+			local finished = tool.status == "completed" or tool.status == "failed" or tool.status == "cancelled"
+			if finished then
+				if self.pending_ask_question and self.pending_ask_question.id == tid then
+					self.pending_ask_question = nil
+				end
+				self:_emit("ask_question_resolved", tid)
+			elseif not self.loading_session_id and not self.seen_ask_ids[tid] then
+				local input_tbl = type(tool.raw_input) == "table" and tool.raw_input or nil
+				local questions = input_tbl and type(input_tbl.questions) == "table" and input_tbl.questions or nil
+				if questions and #questions > 0 then
+					self.seen_ask_ids[tid] = true
+					self.pending_ask_question = { id = tid, questions = questions }
+					self:_emit("ask_question", self.pending_ask_question)
+				end
 			end
 		end
 	elseif kind == "plan" then
@@ -364,16 +416,27 @@ function Session:ensure_connected(cb)
 end
 
 ---@param self AgySession
+function Session:_clear_pending_ask()
+	if self.pending_ask_question then
+		local tid = self.pending_ask_question.id
+		self.pending_ask_question = nil
+		self:_emit("ask_question_resolved", tid)
+	end
+end
+
+---@param self AgySession
 ---@param result table
 ---@param preserve_turns boolean
 function Session:_bind_session_result(result, preserve_turns)
 	self.session_id = (type(result) == "table" and result.sessionId) or self.loading_session_id or self.session_id
 	self.loading_session_id = nil
 	self:_apply_config_options(result.configOptions)
+	self:_clear_pending_ask()
 	if not preserve_turns then
 		self.turns = {}
 		self.title = "New Session"
 		self.usage = { used = 0, size = 0 }
+		self.seen_ask_ids = {}
 	else
 		-- 历史回放结束后收口所有 assistant 轮次状态，避免末尾轮次误显示 Generating
 		for _, turn in ipairs(self.turns) do
@@ -542,6 +605,7 @@ end
 ---@param cb fun(err: table|nil)|nil
 function Session:close_session(cb)
 	self.broker:cancel_all_permissions()
+	self:_clear_pending_ask()
 	local sid = self.session_id
 	self.session_id = nil
 	self.turns = {}
@@ -566,6 +630,7 @@ end
 function Session:shutdown()
 	self.phase = "CLOSING"
 	self.broker:cancel_all_permissions()
+	self:_clear_pending_ask()
 	if self.rpc then
 		self.rpc:stop()
 		self.rpc = nil
@@ -574,6 +639,32 @@ function Session:shutdown()
 	self.initialized = false
 	self.phase = "IDLE"
 	self:_emit("phase", self.phase)
+end
+
+--- 优雅重启底层 agy acp 子进程并按需更新 cwd
+---@param new_cwd string|nil
+---@param cb fun(err: table|nil, session_id: string|nil)|nil
+function Session:restart(new_cwd, cb)
+	self:shutdown()
+	if new_cwd and new_cwd ~= "" then
+		self.cwd = new_cwd
+	end
+	self:new_session(self.cwd, cb)
+end
+
+--- 在尚未产生对话轮次且处于空闲态时同步工作区 cwd
+---@param new_cwd string
+---@return boolean updated
+function Session:sync_cwd(new_cwd)
+	if not new_cwd or new_cwd == "" or new_cwd == self.cwd then
+		return false
+	end
+	if #self.turns > 0 or self.inflight_prompts > 0 then
+		return false
+	end
+	self.cwd = new_cwd
+	self.session_id = nil
+	return true
 end
 
 ---@param blocks table[]|string
@@ -623,7 +714,7 @@ function Session:prompt(blocks, display_text, cb)
 		}, function(err, result)
 			self.inflight_prompts = math.max(0, self.inflight_prompts - 1)
 			local last_assistant = self.turns[#self.turns]
-			if last_assistant and last_assistant.role == "assistant" then
+			if last_assistant and last_assistant.role == "assistant" and (self.inflight_prompts == 0 or err) then
 				last_assistant.stop_reason = err and "error" or (result and result.stopReason) or "end_turn"
 			end
 			if self.inflight_prompts == 0 and self.phase ~= "DEAD" and self.phase ~= "CLOSING" then
@@ -643,6 +734,7 @@ end
 
 function Session:cancel()
 	self.broker:cancel_all_permissions()
+	self:_clear_pending_ask()
 	if self.session_id and self.rpc and self.rpc:is_alive() then
 		self.rpc:notify("session/cancel", { sessionId = self.session_id })
 	end
@@ -720,6 +812,8 @@ function M.new(opts)
 		usage = { used = 0, size = 0 },
 		turns = {},
 		inflight_prompts = 0,
+		pending_ask_question = nil,
+		seen_ask_ids = {},
 		rpc = nil,
 		broker = nil,
 		connect_waiters = {},

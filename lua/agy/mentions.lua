@@ -7,7 +7,9 @@ local MAX_EMBED_BYTES = 200 * 1024
 
 ---@type table<string, { ts: number, files: string[], dirs: string[] }>
 local workspace_cache = {}
-local CACHE_TTL_SEC = 5
+---@type table<string, fun(files: string[], dirs: string[])[]>
+local inflight_scans = {}
+local CACHE_TTL_SEC = 10
 
 ---@class AgyLocalCommand
 ---@field name string
@@ -23,6 +25,8 @@ M.LOCAL_COMMANDS = {
 	{ name = "model", description = "Switch active AI model", action = "switch_model" },
 	{ name = "mode", description = "Switch execution mode (default/accept-edits/auto/plan)", action = "switch_mode" },
 	{ name = "effort", description = "Switch reasoning effort level (thought_level)", action = "switch_effort" },
+	{ name = "usage", description = "Show 5h/7w account quota usage", action = "show_usage" },
+	{ name = "restart", description = "Restart agy acp background process", action = "restart" },
 	{ name = "cancel", description = "Cancel current turn", action = "cancel" },
 	{ name = "log", description = "Show agy acp stderr diagnostic logs", action = "show_log" },
 }
@@ -84,57 +88,19 @@ function M.fuzzy_score(query, target)
 end
 
 ---@param cwd string
+---@param raw_paths string[]
 ---@return string[] files, string[] dirs
-local function scan_workspace_paths(cwd)
-	local now = os.time()
-	local cached = workspace_cache[cwd]
-	if cached and (now - cached.ts) < CACHE_TTL_SEC then
-		return cached.files, cached.dirs
-	end
-
+local function index_workspace_paths(cwd, raw_paths)
 	local files = {}
-	if vim.fn.executable("rg") == 1 then
-		local out = vim.fn.systemlist({
-			"rg",
-			"--files",
-			"--hidden",
-			"--glob",
-			"!.git/*",
-			"--glob",
-			"!node_modules/*",
-			"--glob",
-			"!.venv/*",
-			"--glob",
-			"!dist/*",
-			cwd,
-		})
-		if vim.v.shell_error == 0 then
-			for _, p in ipairs(out) do
-				local rel = vim.fn.fnamemodify(p, ":.")
-				if p:sub(1, #cwd) == cwd then
-					rel = p:sub(#cwd + 2)
-				end
-				if rel ~= "" then
-					table.insert(files, rel)
-				end
+	local prefix = cwd:sub(-1) == "/" and cwd or (cwd .. "/")
+	for _, p in ipairs(raw_paths) do
+		if p ~= "" then
+			local rel = p
+			if p:sub(1, #prefix) == prefix then
+				rel = p:sub(#prefix + 1)
 			end
-		end
-	end
-
-	if #files == 0 then
-		local raw = vim.fn.globpath(cwd, "**/*", false, true)
-		for _, p in ipairs(raw) do
-			if #files >= 500 then
-				break
-			end
-			if vim.fn.isdirectory(p) == 0 and not p:find("/.git/", 1, true) and not p:find("/node_modules/", 1, true) then
-				local rel = p
-				if p:sub(1, #cwd) == cwd then
-					rel = p:sub(#cwd + 2)
-				end
-				if rel ~= "" then
-					table.insert(files, rel)
-				end
+			if rel ~= "" then
+				table.insert(files, rel)
 			end
 		end
 	end
@@ -157,6 +123,126 @@ local function scan_workspace_paths(cwd)
 	end
 	table.sort(dirs)
 	table.sort(files)
+	return files, dirs
+end
+
+---@param cwd string
+---@return string[]
+local function build_rg_args(cwd)
+	return {
+		"rg",
+		"--files",
+		"--hidden",
+		"--glob",
+		"!.git/*",
+		"--glob",
+		"!node_modules/*",
+		"--glob",
+		"!.venv/*",
+		"--glob",
+		"!dist/*",
+		cwd,
+	}
+end
+
+---@param cwd string
+---@return string[] files, string[] dirs
+local function glob_fallback_paths(cwd)
+	local raw = vim.fn.globpath(cwd, "**/*", false, true)
+	local filtered = {}
+	for _, p in ipairs(raw) do
+		if #filtered >= 500 then
+			break
+		end
+		if
+			vim.fn.isdirectory(p) == 0
+			and not p:find("/.git/", 1, true)
+			and not p:find("/node_modules/", 1, true)
+			and not p:find("/.venv/", 1, true)
+		then
+			table.insert(filtered, p)
+		end
+	end
+	return index_workspace_paths(cwd, filtered)
+end
+
+--- 异步扫描工作区文件与目录（带单飞去重与缓存，避免输入框键入 @ 阻塞主线程）
+---@param cwd string
+---@param cb fun(files: string[], dirs: string[])|nil
+function M.scan_workspace_async(cwd, cb)
+	local now = os.time()
+	local cached = workspace_cache[cwd]
+	if cached and (now - cached.ts) < CACHE_TTL_SEC then
+		if cb then
+			cb(cached.files, cached.dirs)
+		end
+		return
+	end
+
+	if cb then
+		inflight_scans[cwd] = inflight_scans[cwd] or {}
+		table.insert(inflight_scans[cwd], cb)
+	elseif inflight_scans[cwd] then
+		return
+	else
+		inflight_scans[cwd] = {}
+	end
+
+	if #inflight_scans[cwd] > 1 then
+		return
+	end
+
+	local function finish(files, dirs)
+		workspace_cache[cwd] = { ts = os.time(), files = files, dirs = dirs }
+		local cbs = inflight_scans[cwd] or {}
+		inflight_scans[cwd] = nil
+		for _, fn in ipairs(cbs) do
+			pcall(fn, files, dirs)
+		end
+	end
+
+	if vim.fn.executable("rg") == 1 then
+		vim.system(build_rg_args(cwd), { text = true, timeout = 5000 }, function(res)
+			vim.schedule(function()
+				if res.code == 0 and type(res.stdout) == "string" then
+					local out = vim.split(res.stdout, "\n", { plain = true, trimempty = true })
+					local files, dirs = index_workspace_paths(cwd, out)
+					finish(files, dirs)
+				else
+					local files, dirs = glob_fallback_paths(cwd)
+					finish(files, dirs)
+				end
+			end)
+		end)
+		return
+	end
+
+	vim.schedule(function()
+		local files, dirs = glob_fallback_paths(cwd)
+		finish(files, dirs)
+	end)
+end
+
+---@param cwd string
+---@return string[] files, string[] dirs
+local function scan_workspace_paths(cwd)
+	local now = os.time()
+	local cached = workspace_cache[cwd]
+	if cached and (now - cached.ts) < CACHE_TTL_SEC then
+		return cached.files, cached.dirs
+	end
+
+	local files, dirs = {}, {}
+	if vim.fn.executable("rg") == 1 then
+		local out = vim.fn.systemlist(build_rg_args(cwd))
+		if vim.v.shell_error == 0 then
+			files, dirs = index_workspace_paths(cwd, out)
+		end
+	end
+
+	if #files == 0 then
+		files, dirs = glob_fallback_paths(cwd)
+	end
 
 	workspace_cache[cwd] = { ts = now, files = files, dirs = dirs }
 	return files, dirs
@@ -242,10 +328,12 @@ function M.complete_slash(query, server_commands)
 end
 
 --- 生成 `@` 上下文补全项（支持 @buffer / @diagnostics / @rules:* / 打开的 Buffer / 工作区文件与目录）
+--- 当传入 on_async_ready 回调时采用非阻塞异步扫描：先立即返回已缓存/内存候选，扫描就绪后再回调刷新
 ---@param query string
 ---@param cwd string
+---@param on_async_ready fun()|nil
 ---@return table[] items
-function M.complete_at(query, cwd)
+function M.complete_at(query, cwd, on_async_ready)
 	local q = (query or ""):gsub("^@", "")
 	local scored = {}
 	local seen_words = {}
@@ -290,7 +378,25 @@ function M.complete_at(query, cwd)
 		end
 	end
 
-	local files, dirs = scan_workspace_paths(cwd)
+	local files, dirs = {}, {}
+	if on_async_ready then
+		local cached = workspace_cache[cwd]
+		if cached then
+			files, dirs = cached.files, cached.dirs
+			if (os.time() - cached.ts) >= CACHE_TTL_SEC then
+				M.scan_workspace_async(cwd, function()
+					on_async_ready()
+				end)
+			end
+		else
+			M.scan_workspace_async(cwd, function()
+				on_async_ready()
+			end)
+		end
+	else
+		files, dirs = scan_workspace_paths(cwd)
+	end
+
 	for _, f in ipairs(files) do
 		add(f, "[file]", "", 0)
 	end
@@ -464,6 +570,7 @@ end
 --- 清除工作区文件扫描缓存（供测试或文件变更后刷新）
 function M.clear_cache()
 	workspace_cache = {}
+	inflight_scans = {}
 end
 
 return M

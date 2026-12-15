@@ -22,7 +22,10 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 - **Pure Lua, Zero Middleware**: Drives `agy acp --process-per-session` directly over stdio NDJSON JSON-RPC 2.0 via `vim.uv.spawn` — no Node.js or Python bridge required.
 - **100% CLI Asset Reuse**: Automatically inherits your local `agy` OAuth session, global/project Rules, Skills, Hooks, and MCP servers.
 - **Dual-Pane Split & Floating UI**: Toggle seamlessly between a side split (`right`/`left`) and a centered floating dual-pane layout (`:AgyLayout` / `gl`), with auto-resizing input, collapsible thinking blocks (`zt`), live tool/plan progress, and background completion notifications.
-- **`@` Context Mentions & `/` Slash Commands**: Built-in fuzzy completion for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/`, and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
+- **`@` Context Mentions & `/` Slash Commands**: Centered fuzzy completion popup above the input pane for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/` (with recursive drill-down), and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
+- **5h / 7w Quota Visibility**: Displays active model group remaining quota (`5h XX% · 7w YY%`) in the chat winbar/float title with low-quota color alerts, plus `:AgyUsage` / `/usage` floating breakdown with local reset timestamps.
+- **Interactive `ask_question` & Permission Modals**: Centered rounded floating dialogs for both `session/request_permission` (`1-9`, `y`/`n`, `<CR>`, `<Esc>`) and agent `ask_question` prompts (single-select, multi-select with `<Space>`, custom `o` input, multi-question navigation, `ga` to reopen).
+- **Productivity Extras**: Persistent prompt history (`stdpath("state")/agy/history.json`), one-key code block copy (`gy`), floating tool input/output/diff inspector (`K`), `:AgyRestart`, `DirChanged` workspace sync, and `:checkhealth agy`.
 - **Deep Neovim Buffer Bridge**:
   - Send visual selections, current files, or buffer/line LSP diagnostics straight to the agent (`:AgySend`, `:AgyDiag`).
   - Handles `fs/read_text_file` directly from in-memory buffers (including unsaved edits).
@@ -64,6 +67,8 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 		"AgyModel",
 		"AgyMode",
 		"AgyEffort",
+		"AgyUsage",
+		"AgyRestart",
 		"AgyCancel",
 		"AgyLog",
 	},
@@ -113,6 +118,14 @@ require("agy").setup({
 	env = nil, -- Optional table<string, string> of extra env vars
 	stderr_max_lines = 500, -- Max stderr diagnostic lines retained in memory
 	auto_checktime = true, -- Auto-reload clean open buffers after `fs/write_text_file`
+	usage = {
+		auto_refresh = true, -- Refresh 5h/7w quota on panel open & turn end (respecting ttl_sec)
+		ttl_sec = 120, -- Cooldown between background `agy usage --json` calls
+	},
+	history = {
+		persist = true, -- Persist prompt history to `stdpath("state")/agy/history.json`
+		max_items = 100, -- Max prompt history entries kept
+	},
 	ui = {
 		layout = "split", -- "split" | "float"
 		position = "right", -- "right" | "left" (used in split layout)
@@ -147,6 +160,10 @@ require("agy").setup({
 		sessions = "gs", -- Load a saved CLI session
 		fork = "gf", -- Fork the current session
 		new_session = "gn", -- Start a fresh session
+		answer_question = "ga", -- Reopen pending `ask_question` modal
+		copy_code = "gy", -- Copy fenced code block under cursor / latest
+		inspect_tool = "K", -- Preview full tool call input/output/diff
+		usage = "gu", -- Open 5h/7w quota modal
 	},
 })
 ```
@@ -212,6 +229,8 @@ See `:help agy` inside Neovim for full built-in Vimdoc documentation.
 | `:AgyModel` | Switch active AI model |
 | `:AgyMode` | Switch execution mode (`default` / `accept-edits` / `auto` / `plan`) |
 | `:AgyEffort` | Switch thinking effort level (`thought_level`) |
+| `:AgyUsage` | Open the 5h / 7w account quota floating modal |
+| `:AgyRestart` | Restart the `agy acp` background process and start a fresh session |
 | `:AgyCancel` | Cancel the active turn and any pending permission dialogs |
 | `:AgyLog` | Open a scratch split showing `agy acp` `stderr` logs |
 
@@ -226,12 +245,17 @@ See `:help agy` inside Neovim for full built-in Vimdoc documentation.
 | `q` | Normal | Close panel and return to previous window |
 | `gl` | Normal | Toggle split / floating layout |
 | `zt` | Normal | Fold / unfold thinking blocks |
+| `gy` | Normal (Chat) | Copy fenced code block under cursor (or nearest block) |
+| `K` | Normal (Chat) | Inspect tool call input/output/diff details |
+| `gu` | Normal | Open 5h / 7w quota usage modal |
+| `ga` | Normal | Reopen pending `ask_question` modal |
 | `<C-g>` | Normal / Insert | Attach a workspace file or open buffer as context |
 | `gx` | Normal | Clear staged context attachments |
 | `<C-c>` | Normal / Insert | Cancel active turn |
 | `gm` / `gM` / `gt` | Normal | Switch model / execution mode / thinking effort |
 | `gs` / `gf` / `gn` | Normal | Load session / fork session / new session |
 | `1-9` / `y` / `n` / `<Esc>` | Permission Dialog | Select option / allow once / reject once / cancel |
+| `1-9` / `<Space>` / `o` / `<Esc>` | Question Dialog | Select / toggle multi-select / custom input / hide (`ga` reopen) |
 
 ### `@` Context Mentions & `/` Slash Commands
 
@@ -244,7 +268,7 @@ Type `@` or `/` in the prompt window to trigger live fuzzy completion:
   - `@dir/` — Reference a workspace directory
   - `@rules:<name>` — Embed project or global rules (`AGENTS.md`, `.agents/rules/*.md`, `~/.gemini/config/rules/*.md`)
 - **Slash Commands (`/`)**:
-  - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/cancel`, `/log`
+  - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/cancel`, `/log`
   - **Server commands & skills**: Dynamically populated from `agy acp` (`available_commands_update`)
 
 ---

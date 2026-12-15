@@ -19,6 +19,8 @@ h.run_suite("init_spec", {
 				"AgyModel",
 				"AgyMode",
 				"AgyEffort",
+				"AgyUsage",
+				"AgyRestart",
 				"AgyCancel",
 				"AgyLog",
 			}
@@ -27,14 +29,19 @@ h.run_suite("init_spec", {
 			end
 
 			local agy = require("agy")
-			agy.setup({ ui = { auto_warmup = false } })
+			agy.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
 			h.assert_eq("", agy.status())
 
-			-- 验证开关与日志命令在无活跃进程时均可安全执行不抛错
+			-- 验证开关、健康检查与日志命令在无活跃进程时均可安全执行不抛错
 			agy.toggle()
 			agy.close()
 			vim.cmd("AgyLog")
 			vim.cmd("close")
+
+			local health_ok = pcall(function()
+				vim.cmd("silent checkhealth agy")
+			end)
+			h.assert_true(health_ok, ":checkhealth agy must execute without error")
 			agy.setup({})
 		end,
 	},

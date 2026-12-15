@@ -91,6 +91,14 @@ cmd("AgyEffort", function()
 	require("agy").switch_effort()
 end, { desc = "切换 AGY 思考强度 (thought_level)" })
 
+cmd("AgyUsage", function()
+	require("agy").show_usage()
+end, { desc = "查看 AGY 5h / 7w 账号配额详情" })
+
+cmd("AgyRestart", function()
+	require("agy").restart()
+end, { desc = "重启 agy acp 后台子进程并新建会话" })
+
 cmd("AgyCancel", function()
 	require("agy").cancel()
 end, { desc = "中断当前 AGY 执行轮次" })

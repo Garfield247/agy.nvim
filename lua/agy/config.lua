@@ -20,6 +20,14 @@ local M = {}
 ---@field submit_on_enter_insert boolean Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 ---@field flush_interval_ms integer 流式渲染节流间隔（毫秒）
 
+---@class AgyUsageConfig
+---@field auto_refresh boolean 是否在打开面板与每轮对话结束后按冷却时间异步刷新 5h/7w 配额
+---@field ttl_sec integer 配额缓存冷却时间（秒）
+
+---@class AgyHistoryConfig
+---@field persist boolean 是否将输入历史持久化到 stdpath("state")/agy/history.json
+---@field max_items integer 最多保留的历史 Prompt 条数
+
 ---@class AgyKeymapConfig
 ---@field send string 输入窗发送键（Normal 模式）
 ---@field send_insert string 输入窗发送键（Insert 模式）
@@ -36,6 +44,10 @@ local M = {}
 ---@field sessions string 切换历史会话键
 ---@field fork string 分叉当前会话键
 ---@field new_session string 新建会话键
+---@field answer_question string 唤起当前挂起的 ask_question 交互浮窗键
+---@field copy_code string 对话窗复制光标所在/最近代码块键
+---@field inspect_tool string 对话窗查看 Tool 调用完整输入输出与 Diff 浮窗键
+---@field usage string 查看 5h/7w 配额详情浮窗键
 
 ---@class AgyConfig
 ---@field cmd string agy 可执行文件名称或绝对路径
@@ -43,6 +55,8 @@ local M = {}
 ---@field env table<string, string>|nil 透传给子进程的环境变量
 ---@field stderr_max_lines integer 内存中保留的 stderr 诊断日志最大行数
 ---@field auto_checktime boolean fs/write_text_file 落盘后是否自动刷新已打开干净 Buffer
+---@field usage AgyUsageConfig
+---@field history AgyHistoryConfig
 ---@field ui AgyUiConfig
 ---@field keymaps AgyKeymapConfig
 
@@ -53,6 +67,14 @@ M.defaults = {
 	env = nil,
 	stderr_max_lines = 500,
 	auto_checktime = true,
+	usage = {
+		auto_refresh = true,
+		ttl_sec = 120,
+	},
+	history = {
+		persist = true,
+		max_items = 100,
+	},
 	ui = {
 		layout = "split",
 		position = "right",
@@ -87,6 +109,10 @@ M.defaults = {
 		sessions = "gs",
 		fork = "gf",
 		new_session = "gn",
+		answer_question = "ga",
+		copy_code = "gy",
+		inspect_tool = "K",
+		usage = "gu",
 	},
 }
 
@@ -123,6 +149,14 @@ local function validate(cfg)
 	assert(
 		type(cfg.ui.flush_interval_ms) == "number" and cfg.ui.flush_interval_ms >= 0,
 		"agy.config: `ui.flush_interval_ms` must be >= 0"
+	)
+	assert(
+		type(cfg.usage.ttl_sec) == "number" and cfg.usage.ttl_sec >= 0,
+		"agy.config: `usage.ttl_sec` must be >= 0"
+	)
+	assert(
+		type(cfg.history.max_items) == "number" and cfg.history.max_items >= 1,
+		"agy.config: `history.max_items` must be >= 1"
 	)
 end
 

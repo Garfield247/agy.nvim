@@ -130,8 +130,8 @@
 | `user_message_chunk` | `content: {type, text}` | `session/load` 历史回放时追加用户历史消息块 |
 | `agent_thought_chunk` | `content: {type: "text", text: "..."}` | 追加至当前轮次可折叠的 `> [Thinking]` 引用块 |
 | `agent_message_chunk` | `content: {type: "text", text: "..."}`, `messageId` | 流式追加至当前 Agent Markdown 回复正文 |
-| `tool_call` | `toolCallId`, `title`, `kind`, `status`, `locations`, `content` | 在对话流插入工具调用状态行（如 `[Tool: pending] Edit foo.lua`） |
-| `tool_call_update` | `toolCallId`, `status` (`in_progress`/`completed`/`failed`), `content`, `locations` | 原地更新对应 `toolCallId` 状态图标及附带的 Diff / 终端摘要 |
+| `tool_call` | `toolCallId`, `name`, `title`, `kind`, `status`, `locations`, `content`, `rawInput` | 在对话流插入工具调用状态行；当 `name == "ask_question"` 且 `rawInput.questions` 非空且处于活动态时，弹出交互式问答浮窗并用 `session/prompt` 回写用户选项 |
+| `tool_call_update` | `toolCallId`, `status` (`in_progress`/`completed`/`failed`), `content`, `rawOutput`, `locations` | 原地更新对应 `toolCallId` 状态图标、详情预览快照与 Diff 摘要；`ask_question` 进入终态时自动收起对应弹窗 |
 | `plan` | `entries: [{content, priority, status}]` | 渲染/刷新当前轮次任务步骤 Checklist |
 | `session_info_update` | `title: "<str>"` | 更新当前会话标题并刷新 Chat 窗口 Winbar |
 | `usage_update` | `used: <int>`, `size: <int>` | 实时刷新上下文窗口占用水位（如 `17.5k / 1048.6k`） |

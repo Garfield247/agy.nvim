@@ -71,10 +71,23 @@ local function ensure_runtime()
 			end)
 		end,
 		new_session = function()
-			sess:new_session(nil, function(err)
+			local cwd = (vim.uv or vim.loop).cwd()
+			sess:new_session(cwd, function(err)
 				if not err then
 					vim.notify("[AGY] New session started.", vim.log.levels.INFO)
 					ui:open(true)
+				end
+			end)
+		end,
+		show_usage = function()
+			require("agy.ui.usage").open(sess)
+		end,
+		restart = function()
+			local cwd = (vim.uv or vim.loop).cwd()
+			sess:restart(cwd, function(err)
+				if not err then
+					vim.notify("[AGY] ACP runtime restarted.", vim.log.levels.INFO)
+					ui:flush_render()
 				end
 			end)
 		end,
@@ -83,6 +96,17 @@ local function ensure_runtime()
 		end,
 		show_log = function()
 			M.show_log()
+		end,
+	})
+
+	local dir_group = vim.api.nvim_create_augroup("AgyDirSync", { clear = true })
+	vim.api.nvim_create_autocmd("DirChanged", {
+		group = dir_group,
+		callback = function()
+			local new_cwd = (vim.uv or vim.loop).cwd()
+			if new_cwd and sess:sync_cwd(new_cwd) and ui:is_open() then
+				ui:flush_render()
+			end
 		end,
 	})
 
@@ -207,6 +231,16 @@ end
 function M.switch_effort()
 	local _, ui = ensure_runtime()
 	ui:run_action("switch_effort")
+end
+
+function M.show_usage()
+	local _, ui = ensure_runtime()
+	ui:run_action("show_usage")
+end
+
+function M.restart()
+	local _, ui = ensure_runtime()
+	ui:run_action("restart")
 end
 
 function M.cancel()
