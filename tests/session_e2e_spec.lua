@@ -52,6 +52,18 @@ for line in sys.stdin:
             "sessionId": sid, "update": {"sessionUpdate": "usage_update", "used": 1234, "size": 100000}
         }})
         send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+    elif m == "session/load":
+        sid = msg["params"]["sessionId"]
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": sid, "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Old question"}}
+        }})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": sid, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Old answer"}}
+        }})
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "sessionId": sid,
+            "configOptions": []
+        }})
     elif m == "session/close":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
 ]]
@@ -98,6 +110,21 @@ h.run_suite("session_e2e_spec", {
 			h.assert_eq("completed", sess.turns[2].tools[1].status)
 			h.assert_eq(1234, sess.usage.used)
 			h.assert_true(vim.tbl_contains(phases, "AWAITING_PERMISSION"), "must visit AWAITING_PERMISSION phase")
+
+			-- 回归用例：从已绑定的 mock-sess-1 切换到历史会话 old-sess-9 时必须接纳其回放历史
+			local load_err, loaded_sid
+			sess:load_session("old-sess-9", vim.uv.cwd(), "History Title", function(e, id)
+				load_err, loaded_sid = e, id
+			end)
+			h.wait_until(function()
+				return loaded_sid ~= nil or load_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, load_err)
+			h.assert_eq("old-sess-9", loaded_sid)
+			h.assert_eq(2, #sess.turns, "replayed history turns must not be dropped")
+			h.assert_eq("Old question", sess.turns[1].text)
+			h.assert_eq("Old answer", sess.turns[2].text)
+			h.assert_eq("end_turn", sess.turns[2].stop_reason)
 
 			sess:shutdown()
 			h.assert_eq("IDLE", sess.phase)

@@ -27,6 +27,7 @@ local M = {}
 ---@field cwd string
 ---@field phase AgySessionPhase
 ---@field session_id string|nil
+---@field loading_session_id string|nil 正在加载/恢复的目标 sessionId，用于接纳 session/load 返回前的历史回放帧
 ---@field title string
 ---@field initialized boolean
 ---@field agent_info table|nil
@@ -119,6 +120,19 @@ local function extract_text_from_content(content)
 	if type(content.text) == "string" then
 		return content.text
 	end
+	if content.type == "resource" and type(content.resource) == "table" then
+		return "@" .. tostring(content.resource.uri or "context")
+	end
+	if vim.islist(content) then
+		local parts = {}
+		for _, item in ipairs(content) do
+			local s = extract_text_from_content(item)
+			if s ~= "" then
+				table.insert(parts, s)
+			end
+		end
+		return table.concat(parts, "\n")
+	end
 	return ""
 end
 
@@ -150,7 +164,9 @@ end
 ---@param self AgySession
 ---@param params table
 function Session:_handle_session_update(params)
-	if params.sessionId and self.session_id and params.sessionId ~= self.session_id then
+	-- 切换会话执行 session/load 时，历史回放通知会在 RPC Response 之前到达，必须放行 loading_session_id
+	local expected_id = self.loading_session_id or self.session_id
+	if params.sessionId and expected_id and params.sessionId ~= expected_id then
 		return
 	end
 	local u = type(params.update) == "table" and params.update or nil
@@ -351,15 +367,24 @@ end
 ---@param result table
 ---@param preserve_turns boolean
 function Session:_bind_session_result(result, preserve_turns)
-	self.session_id = result.sessionId
+	self.session_id = (type(result) == "table" and result.sessionId) or self.loading_session_id or self.session_id
+	self.loading_session_id = nil
 	self:_apply_config_options(result.configOptions)
 	if not preserve_turns then
 		self.turns = {}
 		self.title = "New Session"
 		self.usage = { used = 0, size = 0 }
+	else
+		-- 历史回放结束后收口所有 assistant 轮次状态，避免末尾轮次误显示 Generating
+		for _, turn in ipairs(self.turns) do
+			if turn.role == "assistant" and not turn.stop_reason then
+				turn.stop_reason = "end_turn"
+			end
+		end
 	end
 	self.phase = "READY"
 	self:_emit("session_bound", self.session_id)
+	self:_emit("update", "session_loaded")
 	self:_emit("phase", self.phase)
 end
 
@@ -442,9 +467,14 @@ function Session:_open_existing(method, session_id, cwd, title, cb)
 			return
 		end
 
-		-- session/load 会通过 session/update 回放完整历史，先清空本地视图避免重复拼接
+		-- session/load 会通过 session/update 回放完整历史，先释放旧会话并登记 loading_session_id 接纳回放帧
+		if self.session_id and self.session_id ~= session_id and self.rpc and self.rpc:is_alive() then
+			self.broker:cancel_all_permissions()
+			self.rpc:request("session/close", { sessionId = self.session_id }, function() end)
+		end
 		if method == "session/load" then
 			self.turns = {}
+			self.loading_session_id = session_id
 		end
 
 		self.rpc:request(method, {
@@ -453,6 +483,7 @@ function Session:_open_existing(method, session_id, cwd, title, cb)
 			mcpServers = {},
 		}, function(err, result)
 			if err then
+				self.loading_session_id = nil
 				if err.code == -32002 and self.session_id == session_id then
 					self.session_id = nil
 				end
@@ -678,6 +709,7 @@ function M.new(opts)
 		cwd = opts.cwd or (vim.uv or vim.loop).cwd(),
 		phase = "IDLE",
 		session_id = nil,
+		loading_session_id = nil,
 		title = "New Session",
 		initialized = false,
 		agent_info = nil,
