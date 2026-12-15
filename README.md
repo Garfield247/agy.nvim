@@ -21,16 +21,15 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 
 - **Pure Lua, Zero Middleware**: Drives `agy acp --process-per-session` directly over stdio NDJSON JSON-RPC 2.0 via `vim.uv.spawn` — no Node.js or Python bridge required.
 - **100% CLI Asset Reuse**: Automatically inherits your local `agy` OAuth session, global/project Rules, Skills, Hooks, and MCP servers.
-- **Dual-Pane Split & Floating UI**: Toggle seamlessly between a side split (`right`/`left`) and a centered floating dual-pane layout (`:AgyLayout` / `gl`), with auto-resizing input, collapsible thinking blocks (`zt`), live tool/plan progress, and background completion notifications.
-- **`@` Context Mentions & `/` Slash Commands**: Centered fuzzy completion popup above the input pane for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/` (with recursive drill-down), and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
-- **5h / 7w Quota Visibility**: Displays active model group remaining quota (`5h XX% · 7w YY%`) in the chat winbar/float title with low-quota color alerts, plus `:AgyUsage` / `/usage` floating breakdown with local reset timestamps.
-- **Interactive `ask_question` & Permission Modals**: Centered rounded floating dialogs for both `session/request_permission` (`1-9`, `y`/`n`, `<CR>`, `<Esc>`) and agent `ask_question` prompts (single-select, multi-select with `<Space>`, custom `o` input, multi-question navigation, `ga` to reopen).
+- **Dual-Pane Split & Floating UI**: Toggle seamlessly between a side split (`right`/`left`) and a centered floating dual-pane layout (`:AgyLayout` / `gl`), with auto-resizing input, collapsible thinking blocks (`zt`), live tool/plan progress, background completion notifications, and non-blocking async loading indicators during session listing, history replay, and cold startup.
+- **`@` Context Mentions & `/` Slash Commands**: Centered fuzzy completion popup above the input pane (powered by async `rg` scanning) for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/` (with recursive drill-down), and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
+- **5h / 7w Quota Visibility**: Displays active model group remaining quota (`5h XX% · 7w YY%`) in the chat winbar/float title with low-quota color alerts, plus `:AgyUsage` / `/usage` / `gu` floating breakdown with local reset timestamps.
+- **Interactive `ask_question`, Permission & Picker Modals**: Centered rounded floating dialogs for `session/request_permission` (`1-9`, `y`/`n`, `<CR>`, `<Esc>`), agent `ask_question` prompts (single-select, multi-select with `<Space>`, custom `o` input, multi-question navigation, `ga` to reopen), and filterable pickers for models, modes (`default` / `accept-edits` / `auto` / `plan`), thinking effort (`thought_level`), and saved CLI sessions.
 - **Persistent Preferences & History**: Automatically remembers your preferred model, thinking level, execution mode, and panel layout (`stdpath("state")/agy/prefs.json`), alongside persistent prompt history (`history.json`), one-key code block copy (`gy`), floating tool input/output/diff inspector (`K`), `:AgyRestart`, `DirChanged` workspace sync, and `:checkhealth agy`.
 - **Deep Neovim Buffer Bridge**:
   - Send visual selections, current files, or buffer/line LSP diagnostics straight to the agent (`:AgySend`, `:AgyDiag`).
   - Handles `fs/read_text_file` directly from in-memory buffers (including unsaved edits).
   - Guards unsaved dirty buffers on `fs/write_text_file` with an explicit confirmation prompt (never silently overwrites) and auto-reloads clean buffers via `checktime`.
-- **Native Floating Permission & Picker Dialogs**: Centered rounded floating modals for tool/edit permission approval (`1-9`, `y`/`n`, `<CR>`, `<Esc>`) and filterable pickers for models, modes (`default` / `accept-edits` / `auto` / `plan`), thinking effort (`thought_level`), and saved CLI sessions.
 - **Full Session Lifecycle & Steering**: Supports creating, listing, loading, forking, cancelling, and mid-turn steering of sessions, plus a zero-overhead `lualine.nvim` status component.
 
 ---
@@ -209,9 +208,11 @@ All highlight groups respect user/colorscheme overrides and automatically re-app
 | `AgyPlanHeader` / `AgyPlanActive` / `AgyPlanDone` | Agent plan checklist |
 | `AgyMention` / `AgySlashCmd` | `@` mentions and `/` commands in prompt input |
 | `AgyWinbarTitle` / `AgyWinbarMeta` / `AgyWinbarBadge*` | Chat winbar & floating title status badges |
+| `AgyQuotaOk` / `AgyQuotaWarn` / `AgyQuotaCrit` | 5h / 7w quota indicators & low-quota warnings |
 | `AgyInputWinbar` / `AgyInputAttach` | Input title bar and staged attachment tags |
 | `AgyFloatBorder` / `AgyInputFloatBorder` | Floating chat and prompt window borders |
-| `AgyPermBorder` / `AgyPermTitle` / `AgyPermKey` / `AgyPermOption` | Permission approval dialog |
+| `AgyPermBorder` / `AgyPermTitle` / `AgyPermKey` / `AgyPermOption` | Permission & question approval dialogs |
+| `AgyAskOptionSelected` | Checked options in `ask_question` multi-select dialog |
 
 </details>
 
@@ -219,7 +220,7 @@ All highlight groups respect user/colorscheme overrides and automatically re-app
 
 ## 🚀 Usage
 
-See `:help agy` inside Neovim for full built-in Vimdoc documentation.
+See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:checkhealth agy` to verify your environment.
 
 ### Commands
 
@@ -287,7 +288,7 @@ Type `@` or `/` in the prompt window to trigger live fuzzy completion:
   - Pure Lua NDJSON async transport & bidirectional JSON-RPC 2.0 router
   - Full session FSM (`new` / `list` / `load` / `resume` / `fork` / `close` / `cancel` / `set_config_option`)
   - Dirty-buffer-aware `fs/read_text_file`, guarded `fs/write_text_file`, and floating `session/request_permission` dialogs
-  - Dual-pane Split & Floating UI, `@` mentions, `/` slash completion, built-in floating pickers, and `lualine.nvim` status component
+  - Dual-pane Split & Floating UI, async `@` / `/` completion popup, interactive `ask_question` modal, 5h/7w quota display, persistent preferences & history, async loading indicators, `:checkhealth agy`, and `lualine.nvim` status component
 - [ ] **v0.2 Enhancements**:
   - Inline Diff hunk review (`Accept` / `Reject` per hunk inside Neovim buffers)
   - Lightweight built-in HTTP MCP server integration via `agy acp --ide-mcp-port`

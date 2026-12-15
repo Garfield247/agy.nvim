@@ -21,16 +21,15 @@
 
 - **纯 Lua 零中间层**：通过 `vim.uv.spawn` 异步管道与行分隔 JSON-RPC 2.0 (NDJSON) 直接驱动本地 `agy acp --process-per-session`，无需 Node.js 或 Python 桥接进程。
 - **100% 复用本地 CLI 资产**：自动继承本机 `agy` 的 OAuth 登录态、全局/项目级 Rules、Skills、Hooks 与 MCP Servers。
-- **分屏与居中双浮窗布局**：支持右侧/左侧分屏与居中双浮窗实时切换（`:AgyLayout` / `gl`），内置高度自适应输入框、思考链折叠（`zt`）、Tool/Plan 实时执行进度以及面板关闭后的后台完成通知。
-- **`@` 上下文引用与 `/` 斜杠指令补全**：输入窗正上方浮窗实时模糊补全 `@buffer`、`@diagnostics`、`@file`、`@file#L10-L20`、`@dir/`（支持目录逐级下钻）与 `@rules:*`，同时聚合本地快捷指令（`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/new`、`/fork`、`/sessions` 等）与服务端暴露的 CLI 指令及 Skills。
-- **5h / 7w 账号额度实时显示**：对话窗 Winbar 与浮窗标题栏实时展示当前所选模型分组的剩余额度（`5h XX% · 7w YY%`）并在低余量时变色告警；执行 `:AgyUsage` / `/usage` 可打开全分组进度条与本地重置时间详情浮窗。
-- **交互式 `ask_question` 与权限审批浮窗**：居中圆角浮窗承接权限审批（`1-9`、`y`/`n`、`<CR>`、`<Esc>`）以及 Agent 发起的 `ask_question` 问答（单选 `1-9` 直选、多选 `<Space>` 勾选、`o` 自定义输入、多题进度导航、`ga` 随时重开）。
+- **分屏与居中双浮窗布局**：支持右侧/左侧分屏与居中双浮窗实时切换（`:AgyLayout` / `gl`），内置高度自适应输入框、思考链折叠（`zt`）、Tool/Plan 实时执行进度、面板关闭后的后台完成通知，以及拉取会话列表、回放历史和冷启动时的非侵入式异步 Loading 提示。
+- **`@` 上下文引用与 `/` 斜杠指令补全**：输入窗正上方浮窗实时模糊补全（由异步 `rg` 扫描驱动）`@buffer`、`@diagnostics`、`@file`、`@file#L10-L20`、`@dir/`（支持目录逐级下钻）与 `@rules:*`，同时聚合本地快捷指令（`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/new`、`/fork`、`/sessions` 等）与服务端暴露的 CLI 指令及 Skills。
+- **5h / 7w 账号额度实时显示**：对话窗 Winbar 与浮窗标题栏实时展示当前所选模型分组的剩余额度（`5h XX% · 7w YY%`）并在低余量时变色告警；执行 `:AgyUsage` / `/usage` / `gu` 可打开全分组进度条与本地重置时间详情浮窗。
+- **交互式 `ask_question`、权限审批与选择器浮窗**：居中圆角浮窗承接 `session/request_permission` 权限审批（`1-9`、`y`/`n`、`<CR>`、`<Esc>`）、Agent 发起的 `ask_question` 问答（单选 `1-9` 直选、多选 `<Space>` 勾选、`o` 自定义输入、多题进度导航、`ga` 随时重开）以及支持 `/` 过滤的模型/模式（`default` / `accept-edits` / `auto` / `plan`）/思考强度/历史会话选择器。
 - **偏好记忆与高频增强**：自动记住模型、思考强度、执行模式与面板布局偏好（`stdpath("state")/agy/prefs.json`）、跨会话输入历史持久化（`history.json`）、代码块一键复制（`gy`）、Tool 完整输入输出与 Diff 浮窗预览（`K`）、`:AgyRestart` 进程重启、`DirChanged` 工作区同步与 `:checkhealth agy` 环境诊断。
 - **深度贴合 Neovim Buffer 工作流**：
   - 一键采集当前文件、Visual 选区或 LSP Diagnostics 发送给 Agent（`:AgySend`、`:AgyDiag`）。
   - 接管 `fs/read_text_file`，优先读取 Neovim 内存中包含未保存修改的 Buffer。
   - 接管 `fs/write_text_file`，遇到未保存脏 Buffer 时强制弹窗确认（严禁静默覆盖），干净 Buffer 落盘后自动触发 `checktime` 热刷新。
-- **原生居中圆角浮窗审批与选择器**：内置权限审批浮窗（`1-9`、`y`/`n`、`<CR>`、`<Esc>`）以及支持 `/` 过滤的交互选择器，用于切换模型、执行模式（`default` / `accept-edits` / `auto` / `plan`）、思考强度（`thought_level`）与历史会话。
 - **全生命周期会话管理与 Steering**：完整支持新建、列表、加载、分叉、中断与执行途中实时插话纠偏（Steering），并提供零启动开销的 `lualine.nvim` 状态栏组件。
 
 ---
@@ -209,9 +208,11 @@ require("lualine").setup({
 | `AgyPlanHeader` / `AgyPlanActive` / `AgyPlanDone` | Agent 执行计划清单 |
 | `AgyMention` / `AgySlashCmd` | 输入框内 `@` 引用与 `/` 指令高亮 |
 | `AgyWinbarTitle` / `AgyWinbarMeta` / `AgyWinbarBadge*` | 对话窗 Winbar 与浮窗标题状态徽章 |
+| `AgyQuotaOk` / `AgyQuotaWarn` / `AgyQuotaCrit` | 5h / 7w 额度余量指示与低余量告警色 |
 | `AgyInputWinbar` / `AgyInputAttach` | 输入窗标题栏与已暂存附件标签 |
 | `AgyFloatBorder` / `AgyInputFloatBorder` | 浮窗对话区与输入区边框 |
-| `AgyPermBorder` / `AgyPermTitle` / `AgyPermKey` / `AgyPermOption` | 权限审批浮窗样式 |
+| `AgyPermBorder` / `AgyPermTitle` / `AgyPermKey` / `AgyPermOption` | 权限审批与问答交互浮窗样式 |
+| `AgyAskOptionSelected` | `ask_question` 多选已勾选项高亮 |
 
 </details>
 
@@ -219,7 +220,7 @@ require("lualine").setup({
 
 ## 🚀 使用指南
 
-在 Neovim 中执行 `:help agy` 可随时查阅内置 Vimdoc 帮助文档。
+在 Neovim 中执行 `:help agy` 可随时查阅内置 Vimdoc 帮助文档，执行 `:checkhealth agy` 可快速诊断运行环境。
 
 ### 用户命令
 
@@ -287,7 +288,7 @@ require("lualine").setup({
   - 纯 Lua NDJSON 异步传输层与双向 JSON-RPC 2.0 路由器
   - 完整会话状态机（`new` / `list` / `load` / `resume` / `fork` / `close` / `cancel` / `set_config_option`）
   - 支持脏 Buffer 的 `fs/read_text_file`、防静默覆盖的 `fs/write_text_file` 与居中浮窗 `session/request_permission` 拦截
-  - 分屏/双浮窗 UI、`@` 引用与 `/` 指令补全、内置浮窗选择器与 `lualine.nvim` 状态组件
+  - 分屏/双浮窗 UI、异步 `@`/`/` 浮窗补全、`ask_question` 交互弹窗、5h/7w 配额显示、偏好与历史持久化、异步 Loading 提示、`:checkhealth agy` 及 `lualine.nvim` 状态组件
 - [ ] **v0.2 增强计划**：
   - 编辑器内联 Diff Hunk 逐块审阅（Accept / Reject）
   - 内置轻量 HTTP MCP Server 对接 `agy acp --ide-mcp-port`
