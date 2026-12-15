@@ -94,7 +94,20 @@ local function scan_workspace_paths(cwd)
 
 	local files = {}
 	if vim.fn.executable("rg") == 1 then
-		local out = vim.fn.systemlist({ "rg", "--files", "--hidden", "--glob", "!.git/*", cwd })
+		local out = vim.fn.systemlist({
+			"rg",
+			"--files",
+			"--hidden",
+			"--glob",
+			"!.git/*",
+			"--glob",
+			"!node_modules/*",
+			"--glob",
+			"!.venv/*",
+			"--glob",
+			"!dist/*",
+			cwd,
+		})
 		if vim.v.shell_error == 0 then
 			for _, p in ipairs(out) do
 				local rel = vim.fn.fnamemodify(p, ":.")
@@ -189,7 +202,7 @@ function M.complete_slash(query, server_commands)
 	local items = {}
 	local seen = {}
 
-	local function push_item(name, desc, kind_tag)
+	local function push_item(name, desc, kind_tag, local_action)
 		if seen[name] then
 			return
 		end
@@ -197,21 +210,22 @@ function M.complete_slash(query, server_commands)
 		if score then
 			seen[name] = true
 			table.insert(items, {
-				score = score,
+				score = score + (local_action and 20 or 0),
 				word = "/" .. name .. " ",
 				abbr = "/" .. name,
 				kind = kind_tag,
 				menu = tostring(desc or ""),
+				local_action = local_action,
 			})
 		end
 	end
 
 	for _, cmd in ipairs(M.LOCAL_COMMANDS) do
-		push_item(cmd.name, cmd.description, "[local]")
+		push_item(cmd.name, cmd.description, "[local]", cmd.action)
 	end
 	for _, cmd in ipairs(server_commands or {}) do
 		if type(cmd.name) == "string" then
-			push_item(cmd.name, cmd.description, "[agy]")
+			push_item(cmd.name, cmd.description, "[agy]", nil)
 		end
 	end
 
@@ -243,8 +257,9 @@ function M.complete_at(query, cwd)
 		local s = M.fuzzy_score(q, word)
 		if s then
 			seen_words[word] = true
+			local prefix_boost = (q ~= "" and word:sub(1, #q):lower() == q:lower()) and 350 or 0
 			table.insert(scored, {
-				score = s + (boost or 0),
+				score = s + (boost or 0) + prefix_boost,
 				word = "@" .. word .. (word:sub(-1) == "/" and "" or " "),
 				abbr = "@" .. word,
 				kind = kind_tag,

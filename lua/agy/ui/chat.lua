@@ -1,4 +1,5 @@
 -- 双窗流式 Chat UI：Extmark 高亮渲染、思考折叠、动态 Spinner、自适应高度输入窗与斜杠自动补全
+local ac_popup_mod = require("agy.ui.ac_popup")
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
 local mentions = require("agy.mentions")
@@ -31,6 +32,8 @@ local TOOL_STYLE = {
 ---@field prev_win integer|nil
 ---@field prev_buf integer|nil
 ---@field layout "split"|"float"
+---@field ac_popup AgyAcPopup
+---@field ac_suppressed_col integer|nil 用户按 <C-e> 主动收起后暂不重新弹出直到光标移出当前 token
 ---@field flush_timer uv_timer_t|nil
 ---@field spinner_timer uv_timer_t|nil
 ---@field spinner_idx integer
@@ -291,23 +294,13 @@ function ChatUI:_bind_input_keymaps(buf)
 		self:submit_input()
 	end, "发送 Prompt 至 AGY")
 	map("i", km.send_insert, function()
+		self.ac_popup:close()
 		vim.cmd("stopinsert")
 		self:submit_input()
 	end, "发送 Prompt 至 AGY")
-	if cfg.ui.submit_on_enter_insert then
-		map("i", "<CR>", function()
-			if vim.fn.pumvisible() == 1 then
-				return "<C-y>"
-			end
-			vim.schedule(function()
-				vim.cmd("stopinsert")
-				self:submit_input()
-			end)
-			return ""
-		end, "发送 Prompt 至 AGY")
-	end
 
 	map({ "n", "i" }, km.cancel, function()
+		self.ac_popup:close()
 		self.session:cancel()
 	end, "中断 AGY 当前轮次")
 	map("n", km.close, function()
@@ -329,6 +322,7 @@ function ChatUI:_bind_input_keymaps(buf)
 		self:pick_file_attachment()
 	end, "附加文件上下文")
 	map("i", "<C-g>", function()
+		self.ac_popup:close()
 		vim.cmd("stopinsert")
 		self:pick_file_attachment()
 	end, "附加文件上下文")
@@ -336,24 +330,94 @@ function ChatUI:_bind_input_keymaps(buf)
 		self:clear_attachments()
 	end, "清空暂存附件")
 
-	-- 对齐补全弹窗按键习惯（<C-j>/<C-k>/<Tab>/<CR> 在弹窗开启时无缝选词确认）
+	-- 对齐补全弹窗按键习惯（由专属 ac_popup 浮窗承接，不与外部插件及原生 pum 冲突）
 	vim.keymap.set("i", "<C-j>", function()
-		return vim.fn.pumvisible() == 1 and "<C-n>" or "<C-j>"
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(1)
+			end)
+			return ""
+		end
+		return "<C-j>"
 	end, { buffer = buf, expr = true, silent = true, desc = "补全下一项" })
+
 	vim.keymap.set("i", "<C-k>", function()
-		return vim.fn.pumvisible() == 1 and "<C-p>" or "<C-k>"
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(-1)
+			end)
+			return ""
+		end
+		return "<C-k>"
 	end, { buffer = buf, expr = true, silent = true, desc = "补全上一项" })
-	vim.keymap.set("i", "<Tab>", function()
-		return vim.fn.pumvisible() == 1 and "<C-n>" or "<Tab>"
+
+	vim.keymap.set("i", "<Down>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(1)
+			end)
+			return ""
+		end
+		return "<Down>"
 	end, { buffer = buf, expr = true, silent = true, desc = "补全下一项" })
-	vim.keymap.set("i", "<S-Tab>", function()
-		return vim.fn.pumvisible() == 1 and "<C-p>" or "<S-Tab>"
+
+	vim.keymap.set("i", "<Up>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(-1)
+			end)
+			return ""
+		end
+		return "<Up>"
 	end, { buffer = buf, expr = true, silent = true, desc = "补全上一项" })
-	if not cfg.ui.submit_on_enter_insert then
-		vim.keymap.set("i", "<CR>", function()
-			return vim.fn.pumvisible() == 1 and "<C-y>" or "<CR>"
-		end, { buffer = buf, expr = true, silent = true, desc = "确认补全或换行" })
-	end
+
+	vim.keymap.set("i", "<Tab>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self:_accept_ac_item()
+			end)
+			return ""
+		end
+		return "<Tab>"
+	end, { buffer = buf, expr = true, silent = true, desc = "确认补全选中项" })
+
+	vim.keymap.set("i", "<S-Tab>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(-1)
+			end)
+			return ""
+		end
+		return "<S-Tab>"
+	end, { buffer = buf, expr = true, silent = true, desc = "补全上一项" })
+
+	vim.keymap.set("i", "<CR>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self:_accept_ac_item()
+			end)
+			return ""
+		end
+		if cfg.ui.submit_on_enter_insert then
+			vim.schedule(function()
+				vim.cmd("stopinsert")
+				self:submit_input()
+			end)
+			return ""
+		end
+		return "<CR>"
+	end, { buffer = buf, expr = true, silent = true, desc = "确认补全或换行/发送" })
+
+	vim.keymap.set("i", "<C-e>", function()
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_suppressed_col = self.ac_popup.trigger_col
+				self.ac_popup:close()
+			end)
+			return ""
+		end
+		return "<C-e>"
+	end, { buffer = buf, expr = true, silent = true, desc = "收起补全弹窗" })
 
 	-- 历史 Prompt 上下回溯（Insert 模式下若补全弹窗开启则让渡给弹窗上下选择）
 	vim.keymap.set("n", "<C-p>", function()
@@ -363,8 +427,11 @@ function ChatUI:_bind_input_keymaps(buf)
 		self:navigate_history(1)
 	end, { buffer = buf, silent = true, nowait = true, desc = "下一条历史 Prompt" })
 	vim.keymap.set("i", "<C-p>", function()
-		if vim.fn.pumvisible() == 1 then
-			return "<C-p>"
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(-1)
+			end)
+			return ""
 		end
 		vim.schedule(function()
 			self:navigate_history(-1)
@@ -372,8 +439,11 @@ function ChatUI:_bind_input_keymaps(buf)
 		return ""
 	end, { buffer = buf, expr = true, silent = true, desc = "上一条历史 Prompt / 补全上一项" })
 	vim.keymap.set("i", "<C-n>", function()
-		if vim.fn.pumvisible() == 1 then
-			return "<C-n>"
+		if self.ac_popup:is_open() then
+			vim.schedule(function()
+				self.ac_popup:move(1)
+			end)
+			return ""
 		end
 		vim.schedule(function()
 			self:navigate_history(1)
@@ -382,6 +452,96 @@ function ChatUI:_bind_input_keymaps(buf)
 	end, { buffer = buf, expr = true, silent = true, desc = "下一条历史 Prompt / 补全下一项" })
 
 	vim.bo[buf].omnifunc = "v:lua.require'agy.ui.chat'.complete_slash_commands"
+end
+
+--- 检测光标前是否有未闭合的 / 或 @ token 并实时更新浮窗候选集
+---@param self AgyChatUI
+function ChatUI:_update_ac_popup()
+	if not self.input_buf or not vim.api.nvim_buf_is_valid(self.input_buf) then
+		return
+	end
+	if not self.input_win or not vim.api.nvim_win_is_valid(self.input_win) then
+		return
+	end
+	if vim.api.nvim_get_current_win() ~= self.input_win or vim.fn.mode() ~= "i" then
+		self.ac_popup:close()
+		return
+	end
+
+	local row, col = unpack(vim.api.nvim_win_get_cursor(self.input_win))
+	local line = vim.api.nvim_buf_get_lines(self.input_buf, row - 1, row, false)[1] or ""
+	local prefix = line:sub(1, col)
+
+	local slash = prefix:match("^%s*()/%S*$")
+	if slash then
+		if self.ac_suppressed_col == slash then
+			return
+		end
+		self.ac_suppressed_col = nil
+		local items = mentions.complete_slash(prefix:sub(slash), self.session.available_commands)
+		self.ac_popup:show(self.input_win, "slash", slash, items)
+		return
+	end
+
+	local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
+	if at_pos then
+		if self.ac_suppressed_col == at_pos then
+			return
+		end
+		self.ac_suppressed_col = nil
+		local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
+		self.ac_popup:show(self.input_win, "at", at_pos, items)
+		return
+	end
+
+	self.ac_suppressed_col = nil
+	self.ac_popup:close()
+end
+
+--- 确认插入当前选中的补全项；若为无参本地指令则立即执行，若为 @dir/ 则无缝继续钻取子目录
+---@return boolean accepted
+function ChatUI:_accept_ac_item()
+	local item = self.ac_popup:current_item()
+	if not item or not self.input_buf or not vim.api.nvim_buf_is_valid(self.input_buf) then
+		return false
+	end
+
+	local trigger_col = self.ac_popup.trigger_col
+	if item.local_action then
+		local action = item.local_action
+		self.ac_popup:close()
+		vim.api.nvim_buf_set_lines(self.input_buf, 0, -1, false, { "" })
+		self:_refresh_input_decorations()
+		vim.cmd("stopinsert")
+		self:run_action(action)
+		return true
+	end
+
+	local win = self.input_win
+	if not win or not vim.api.nvim_win_is_valid(win) then
+		return false
+	end
+	local row, col = unpack(vim.api.nvim_win_get_cursor(win))
+	local line = vim.api.nvim_buf_get_lines(self.input_buf, row - 1, row, false)[1] or ""
+	local before = line:sub(1, math.max(0, trigger_col - 1))
+	local token_end = line:find("%s", col + 1) or (#line + 1)
+	local after = line:sub(token_end)
+	if item.word:sub(-1) == " " and after:sub(1, 1) == " " then
+		after = after:sub(2)
+	end
+	local new_line = before .. item.word .. after
+	local new_col = #before + #item.word
+
+	vim.api.nvim_buf_set_lines(self.input_buf, row - 1, row, false, { new_line })
+	vim.api.nvim_win_set_cursor(win, { row, new_col })
+	self:_refresh_input_decorations()
+
+	if item.word:match("^@.*/$") then
+		self:_update_ac_popup()
+	else
+		self.ac_popup:close()
+	end
+	return true
 end
 
 ---@param self AgyChatUI
@@ -396,63 +556,20 @@ function ChatUI:_setup_input_autocmds(buf)
 		end,
 	})
 
-	-- 在行首输入 / 或空白/行首输入 @ 时自动触发补全弹窗（无需手工按 <C-x><C-o>）
-	vim.api.nvim_create_autocmd("TextChangedI", {
+	vim.api.nvim_create_autocmd({ "TextChangedI", "CursorMovedI" }, {
 		group = group,
 		buffer = buf,
 		callback = function()
-			if vim.fn.pumvisible() == 1 then
-				return
-			end
-			local line = vim.api.nvim_get_current_line()
-			local col = vim.api.nvim_win_get_cursor(0)[2]
-			local prefix = line:sub(1, col)
-
-			local slash = prefix:match("^%s*()/%S*$")
-			if slash then
-				local items = mentions.complete_slash(prefix:sub(slash), self.session.available_commands)
-				if #items > 0 then
-					vim.fn.complete(slash, items)
-				end
-				return
-			end
-
-			local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
-			if at_pos then
-				local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
-				if #items > 0 then
-					vim.fn.complete(at_pos, items)
-				end
-			end
+			self:_update_ac_popup()
 		end,
 	})
 
-	-- 选中 @dir/ 目录后继续保留弹窗展开子路径
-	vim.api.nvim_create_autocmd("CompleteDone", {
+	vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave" }, {
 		group = group,
 		buffer = buf,
 		callback = function()
-			if vim.fn.mode() ~= "i" then
-				return
-			end
-			local item = vim.v.completed_item
-			if type(item) == "table" and type(item.word) == "string" and item.word:match("^@.*/$") then
-				vim.schedule(function()
-					if vim.fn.mode() ~= "i" or vim.fn.pumvisible() == 1 then
-						return
-					end
-					local line = vim.api.nvim_get_current_line()
-					local col = vim.api.nvim_win_get_cursor(0)[2]
-					local prefix = line:sub(1, col)
-					local at_pos = prefix:match("^()@[^%s]*$") or prefix:match("%s()@[^%s]*$")
-					if at_pos then
-						local items = mentions.complete_at(prefix:sub(at_pos), self.session.cwd)
-						if #items > 0 then
-							vim.fn.complete(at_pos, items)
-						end
-					end
-				end)
-			end
+			self.ac_suppressed_col = nil
+			self.ac_popup:close()
 		end,
 	})
 end
@@ -1056,6 +1173,7 @@ function ChatUI:close()
 		return
 	end
 	self.closing = true
+	self.ac_popup:close()
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
 		pcall(vim.api.nvim_win_close, self.input_win, true)
 	end
@@ -1216,6 +1334,8 @@ function M.new(session, handlers)
 		prev_win = nil,
 		prev_buf = nil,
 		layout = config.get().ui.layout or "split",
+		ac_popup = ac_popup_mod.new(),
+		ac_suppressed_col = nil,
 		flush_timer = nil,
 		spinner_timer = nil,
 		spinner_idx = 1,

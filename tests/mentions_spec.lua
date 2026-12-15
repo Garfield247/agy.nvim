@@ -119,4 +119,81 @@ h.run_suite("mentions_spec", {
 			config.setup({})
 		end,
 	},
+	{
+		"ac_popup_fuzzy_update_dir_drilldown_and_local_command_instant_exec",
+		function()
+			config.setup({ ui = { layout = "float", auto_warmup = false } })
+			local sess = session_mod.new({ cwd = "/Users/garfield/Documents/code/agy.nvim" })
+			sess.available_commands = {
+				{ name = "code-review", description = "Review code" },
+			}
+
+			local model_called = false
+			local ui = chat_mod.new(sess, {
+				switch_model = function()
+					model_called = true
+				end,
+			})
+			ui:open(true, "float")
+
+			-- 模拟在 input_win 中处于 Insert 模式并输入 @chat（模糊匹配 lua/agy/ui/chat.lua）
+			vim.api.nvim_set_current_win(ui.input_win)
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "Check @ui/ch" })
+			vim.api.nvim_win_set_cursor(ui.input_win, { 1, #"Check @ui/ch" })
+
+			-- 无头模式下直接调用核心刷新与接受逻辑（模拟 TextChangedI 在 Insert 态下的状态）
+			local orig_mode = vim.fn.mode
+			vim.fn.mode = function()
+				return "i"
+			end
+			ui:_update_ac_popup()
+			h.assert_true(ui.ac_popup:is_open(), "ac_popup must open for fuzzy @ui/ch")
+			local first = ui.ac_popup:current_item()
+			h.assert_true(first ~= nil and first.abbr:find("chat.lua", 1, true) ~= nil, "fuzzy @ui/ch must rank chat.lua first")
+
+			-- 测试导航移动
+			ui.ac_popup:move(1)
+			ui.ac_popup:move(-1)
+			h.assert_eq(1, ui.ac_popup.selected)
+
+			-- 测试选中目录 @lua/agy/ 后自动续开下级列表
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "@lua/agy" })
+			vim.api.nvim_win_set_cursor(ui.input_win, { 1, #"@lua/agy" })
+			ui:_update_ac_popup()
+			local dir_item_idx = nil
+			for idx, it in ipairs(ui.ac_popup.items) do
+				if it.abbr == "@lua/agy/" then
+					dir_item_idx = idx
+					break
+				end
+			end
+			h.assert_true(dir_item_idx ~= nil, "@lua/agy/ dir item must appear")
+			ui.ac_popup.selected = dir_item_idx
+			ui:_accept_ac_item()
+			h.assert_eq("@lua/agy/", vim.api.nvim_buf_get_lines(ui.input_buf, 0, 1, false)[1])
+			h.assert_true(ui.ac_popup:is_open(), "ac_popup must stay open for directory drilldown")
+
+			-- 测试选中本地指令 /model 直接执行而不停留
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "/mod" })
+			vim.api.nvim_win_set_cursor(ui.input_win, { 1, #"/mod" })
+			ui:_update_ac_popup()
+			h.assert_true(ui.ac_popup:is_open())
+			local model_idx = nil
+			for idx, it in ipairs(ui.ac_popup.items) do
+				if it.abbr == "/model" then
+					model_idx = idx
+					break
+				end
+			end
+			h.assert_true(model_idx ~= nil, "/model must appear in slash popup")
+			ui.ac_popup.selected = model_idx
+			ui:_accept_ac_item()
+			h.assert_true(model_called, "selecting local /model must trigger handler immediately")
+			h.assert_true(not ui.ac_popup:is_open(), "ac_popup must close after local action")
+
+			vim.fn.mode = orig_mode
+			ui:close()
+			config.setup({})
+		end,
+	},
 })
