@@ -250,4 +250,43 @@ h.run_suite("ui_spec", {
 			h.assert_eq(nil, chat_mod.extract_code_block_at({ "plain text" }, 1))
 		end,
 	},
+	{
+		"flush_render_sanitizes_newlines_and_cr_in_tool_titles_plans_and_text",
+		function()
+			config.setup({
+				ui = { auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+			local sess = session_mod.new({ cwd = vim.uv.cwd() })
+			sess.turns = {
+				{
+					role = "assistant",
+					text = "line1\r\nline2\rline3",
+					thought = "t1\r\nt2",
+					plan = { { content = "Step 1\nwith newline\rand cr", status = "in_progress" } },
+					tools = {
+						{
+							id = "tc-nl",
+							title = "python3 -c '\nprint(1)\r\n'",
+							status = "completed",
+							summary = "out1\r\nout2",
+						},
+					},
+					tool_index = { ["tc-nl"] = 1 },
+					stop_reason = "end_turn",
+				},
+			}
+			local ui = chat_mod.new(sess)
+			ui:open(false)
+			-- 必须在含 \n / \r / \r\n 的字段下不触发 nvim_buf_set_lines 换行异常
+			ui:flush_render()
+			local rendered = table.concat(vim.api.nvim_buf_get_lines(ui.chat_buf, 0, -1, false), "\n")
+			h.assert_contains("python3 -c ' print(1) '", rendered)
+			h.assert_contains("line3", rendered)
+			ui:close()
+			config.setup({})
+		end,
+	},
 })

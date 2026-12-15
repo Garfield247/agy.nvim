@@ -24,7 +24,7 @@ function M.start(text, opts)
 		active_handle:stop()
 	end
 
-	local label = tostring(text or "Loading...")
+	local label = tostring(text or "Loading..."):gsub("[\r\n]+", " ")
 	local delay_ms = opts.delay_ms ~= nil and opts.delay_ms or 100
 	local stopped = false
 	local spinner_idx = 1
@@ -138,7 +138,7 @@ function M.start(text, opts)
 	local handle = {}
 
 	function handle:update(next_text)
-		label = tostring(next_text or label)
+		label = tostring(next_text or label):gsub("[\r\n]+", " ")
 		if not stopped and win and vim.api.nvim_win_is_valid(win) then
 			render()
 		end

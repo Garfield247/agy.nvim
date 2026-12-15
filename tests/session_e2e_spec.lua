@@ -156,6 +156,9 @@ h.run_suite("session_e2e_spec", {
 
 			h.assert_eq(nil, new_err, "real agy acp session/new should succeed")
 			h.assert_true(type(sid) == "string" and #sid > 10, "valid sessionId expected")
+			h.wait_until(function()
+				return sess.config_options.model ~= nil and sess.config_options.mode ~= nil
+			end, 3000)
 			h.assert_true(sess.config_options.model ~= nil, "model configOption populated")
 			h.assert_true(sess.config_options.mode ~= nil, "mode configOption populated")
 

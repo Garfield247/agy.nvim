@@ -58,7 +58,8 @@ ChatUI.__index = ChatUI
 ---@param marks AgyLineMark[]|nil
 ---@param hl_group string|nil
 local function append_lines(text, prefix, out, marks, hl_group)
-	local lines = vim.split(text, "\n", { plain = true })
+	local normalized = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+	local lines = vim.split(normalized, "\n", { plain = true })
 	for _, l in ipairs(lines) do
 		local line_idx = #out
 		table.insert(out, prefix .. l)
@@ -92,7 +93,9 @@ function M.render_turns(session, opts)
 
 	local function push(text, hl)
 		local idx = #lines
-		table.insert(lines, text)
+		-- Neovim nvim_buf_set_lines 严禁单行元素包含 \r 或 \n
+		local safe_line = tostring(text or ""):gsub("[\r\n]+", " ")
+		table.insert(lines, safe_line)
 		if hl then
 			table.insert(marks, { line = idx, hl = hl })
 		end
@@ -159,8 +162,12 @@ function M.render_turns(session, opts)
 				for _, tool in ipairs(turn.tools) do
 					local ts = TOOL_STYLE[tool.status] or { icon = "•", hl = "AgyToolPending" }
 					local icon = tool.status == "in_progress" and status.spinner(spinner_idx) or ts.icon
-					local suffix = tool.summary and (" — " .. tool.summary:gsub("\n", " ")) or ""
-					push(string.format("  %s %s (%s)%s", icon, tool.title, tool.status, suffix), ts.hl)
+					local clean_title = tostring(tool.title or tool.id or ""):gsub("[\r\n]+", " ")
+					if #clean_title > 120 then
+						clean_title = clean_title:sub(1, 119) .. "…"
+					end
+					local suffix = tool.summary and (" — " .. tostring(tool.summary):gsub("[\r\n]+", " ")) or ""
+					push(string.format("  %s %s (%s)%s", icon, clean_title, tostring(tool.status or ""), suffix), ts.hl)
 				end
 				push("", nil)
 			end
