@@ -1,95 +1,281 @@
+<div align="center">
+
 # ⚡ agy.nvim
 
-面向 **Neovim 0.11+** 的原生 **Google Antigravity (AGY)** 客户端插件。基于官方开放标准 [Agent Client Protocol (ACP)](https://antigravity.google/docs/ide/extensions/acp/) 构建，通过纯 Lua 与 `vim.uv` 异步驱动本地 `agy acp` 子进程，零外部运行时依赖（无需 Node.js / Python 中间层）。
+**Native [Google Antigravity (AGY)](https://antigravity.google/) client for Neovim 0.11+**
+
+Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/ide/extensions/acp/) — pure Lua & `vim.uv`, zero external runtime dependencies.
+
+[![Neovim](https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white)](https://neovim.io/)
+[![Lua](https://img.shields.io/badge/Lua-LuaJIT%202.1-2C2D72?logo=lua&logoColor=white)](https://www.lua.org/)
+[![Protocol](https://img.shields.io/badge/ACP-v1-4285F4)](https://antigravity.google/docs/ide/extensions/acp/)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**English** | [简体中文](README_zh.md)
+
+</div>
 
 ---
 
-## 核心定位
+## ✨ Features
 
-- **原生纯血 Lua 架构**：依托 `vim.uv.spawn` 异步管道与行分隔 JSON-RPC 2.0 (NDJSON) 状态机，直接对接 `agy acp --process-per-session`。
-- **CLI 资产 100% 复用**：自动继承本地 `agy` 的 OAuth 登录态、全局/项目级 Rules、Skills、Hooks 与 MCP Servers。
-- **全生命周期会话管理**：完整支持 `session/new`、`session/list`、`session/resume`、`session/fork`（会话分叉）与 `session/close`。
-- **深度贴合编辑器工作流**：
-  - 右侧分屏流式 Markdown 对话面板（支持思考链 `agent_thought_chunk` 折叠、Tool 执行状态卡片、斜杠命令补全与上下文 Token 水位展示）；
-  - 一键采集当前 Buffer、Visual 选区、LSP Diagnostics (`vim.diagnostic`) 组装为 `embeddedContext` 投递；
-  - 接管 `session/request_permission` 工具与文件变更授权弹窗（Allow / Deny）；
-  - 接管 `fs/read_text_file` 与 `fs/write_text_file`，优先读取编辑器未保存脏 Buffer，并在写入后自动触发 `checktime` 热刷新；
-  - 运行期支持 `session/cancel` 中断与 **Steering（执行途中实时插话纠偏）**；
-  - 动态切换账号可用模型 (`model`)、思考强度 (`thought_level`) 与执行模式 (`default` / `accept-edits` / `auto` / `plan`)。
-
----
-
-## 环境要求
-
-1. **Neovim**: `>= 0.11.0`（推荐 `0.12+`）
-2. **Antigravity CLI (`agy`)**: 已安装并在 `PATH` 中可用（`agy acp --help` 可正常输出），且已完成首次 `agy` 登录（或配置 `GEMINI_API_KEY`）
-3. **可选增强插件**（自动探测集成，非强依赖）：
-   - [`folke/snacks.nvim`](https://github.com/folke/snacks.nvim) / [`ibhagwan/fzf-lua`](https://github.com/ibhagwan/fzf-lua)：美化 Picker 与输入通知交互
-   - [`nvim-lualine/lualine.nvim`](https://github.com/nvim-lualine/lualine.nvim)：状态栏实时展示当前 AGY 模型、模式与上下文 Token 占用
+- **Pure Lua, Zero Middleware**: Drives `agy acp --process-per-session` directly over stdio NDJSON JSON-RPC 2.0 via `vim.uv.spawn` — no Node.js or Python bridge required.
+- **100% CLI Asset Reuse**: Automatically inherits your local `agy` OAuth session, global/project Rules, Skills, Hooks, and MCP servers.
+- **Dual-Pane Split & Floating UI**: Toggle seamlessly between a side split (`right`/`left`) and a centered floating dual-pane layout (`:AgyLayout` / `gl`), with auto-resizing input, collapsible thinking blocks (`zt`), live tool/plan progress, and background completion notifications.
+- **`@` Context Mentions & `/` Slash Commands**: Built-in fuzzy completion for `@buffer`, `@diagnostics`, `@file`, `@file#L10-L20`, `@dir/`, and `@rules:*`, alongside local quick commands (`/model`, `/mode`, `/effort`, `/new`, `/fork`, `/sessions`, ...) and server-provided CLI commands/skills.
+- **Deep Neovim Buffer Bridge**:
+  - Send visual selections, current files, or buffer/line LSP diagnostics straight to the agent (`:AgySend`, `:AgyDiag`).
+  - Handles `fs/read_text_file` directly from in-memory buffers (including unsaved edits).
+  - Guards unsaved dirty buffers on `fs/write_text_file` with an explicit confirmation prompt (never silently overwrites) and auto-reloads clean buffers via `checktime`.
+- **Native Floating Permission & Picker Dialogs**: Centered rounded floating modals for tool/edit permission approval (`1-9`, `y`/`n`, `<CR>`, `<Esc>`) and filterable pickers for models, modes (`default` / `accept-edits` / `auto` / `plan`), thinking effort (`thought_level`), and saved CLI sessions.
+- **Full Session Lifecycle & Steering**: Supports creating, listing, loading, forking, cancelling, and mid-turn steering of sessions, plus a zero-overhead `lualine.nvim` status component.
 
 ---
 
-## 安装与本地开发挂载 (`lazy.nvim`)
+## 📋 Requirements
 
-### GitHub 远端安装
+- **Neovim** `>= 0.11.0` (tested on `0.12+`)
+- **Antigravity CLI (`agy`)** available in your `PATH` (`agy acp --help` works) and signed in (or `GEMINI_API_KEY` configured)
+- **Optional**:
+  - [`ripgrep`](https://github.com/BurntSushi/ripgrep) (`rg`) for faster workspace file scanning in `@` completion (falls back to `globpath`)
+  - A [Nerd Font](https://www.nerdfonts.com/) for winbar and status icons
+  - [`nvim-lualine/lualine.nvim`](https://github.com/nvim-lualine/lualine.nvim) for statusline integration
+  - [`folke/snacks.nvim`](https://github.com/folke/snacks.nvim) or [`rcarriga/nvim-notify`](https://github.com/rcarriga/nvim-notify) for enhanced `vim.notify` / `vim.ui.input` presentation
+
+---
+
+## 📦 Installation
+
+### [lazy.nvim](https://github.com/folke/lazy.nvim)
 
 ```lua
 {
 	"Garfield247/agy.nvim",
-	cmd = { "Agy", "AgyToggle", "AgySend", "AgySessions" },
+	cmd = {
+		"AgyToggle",
+		"AgyLayout",
+		"AgyOpen",
+		"AgyClose",
+		"AgySend",
+		"AgyDiag",
+		"AgySessions",
+		"AgyNew",
+		"AgyFork",
+		"AgyModel",
+		"AgyMode",
+		"AgyEffort",
+		"AgyCancel",
+		"AgyLog",
+	},
 	keys = {
-		{ "<leader>aa", "<cmd>AgyToggle<cr>", desc = "打开/隐藏 AGY 面板" },
-		{ "<leader>as", ":AgySend<cr>", mode = { "n", "v" }, desc = "发送选区/上下文至 AGY" },
-		{ "<leader>ah", "<cmd>AgySessions<cr>", desc = "AGY 历史会话列表" },
+		{ "<leader>aa", "<cmd>AgyToggle<cr>", desc = "Toggle AGY panel" },
+		{ "<leader>af", "<cmd>AgyToggle float<cr>", desc = "Toggle AGY floating panel" },
+		{ "<leader>as", ":AgySend<cr>", mode = { "n", "v" }, desc = "Send buffer/selection to AGY" },
+		{ "<leader>ad", "<cmd>AgyDiag<cr>", desc = "Send LSP diagnostics to AGY" },
+		{ "<leader>ah", "<cmd>AgySessions<cr>", desc = "Browse AGY sessions" },
 	},
-	opts = {
-		cmd = "agy",
-		args = { "acp", "--process-per-session" },
-	},
-}
-```
-
-### 本地开发目录直挂
-
-```lua
-{
-	dir = "/Users/garfield/Documents/code/agy.nvim",
-	name = "agy.nvim",
 	opts = {},
 }
 ```
 
+<details>
+<summary>Other package managers (<code>vim.pack</code> / <code>mini.deps</code>)</summary>
+
+**Neovim 0.12+ built-in `vim.pack`:**
+
+```lua
+vim.pack.add({ "https://github.com/Garfield247/agy.nvim" })
+require("agy").setup({})
+```
+
+**`mini.deps`:**
+
+```lua
+MiniDeps.add({ source = "Garfield247/agy.nvim" })
+require("agy").setup({})
+```
+
+</details>
+
 ---
 
-## 常用命令与面板快捷键
+## ⚙️ Configuration
 
-| 命令 | 功能说明 |
+`agy.nvim` works out of the box with sensible defaults. Pass any overrides to `opts` (in `lazy.nvim`) or `require("agy").setup({ ... })`.
+
+<details>
+<summary>Default configuration (click to expand)</summary>
+
+```lua
+require("agy").setup({
+	cmd = "agy", -- Executable name or absolute path
+	args = { "acp", "--process-per-session" }, -- Arguments passed to `agy`
+	env = nil, -- Optional table<string, string> of extra env vars
+	stderr_max_lines = 500, -- Max stderr diagnostic lines retained in memory
+	auto_checktime = true, -- Auto-reload clean open buffers after `fs/write_text_file`
+	ui = {
+		layout = "split", -- "split" | "float"
+		position = "right", -- "right" | "left" (used in split layout)
+		width = 0.42, -- < 1: ratio of screen width; >= 1: fixed columns
+		float = {
+			width = 0.82, -- < 1: ratio of screen width; >= 1: fixed columns
+			height = 0.82, -- < 1: ratio of screen height; >= 1: fixed rows
+			border = "rounded", -- "rounded" | "single" | "double" | "solid" | "none"
+		},
+		input_min_height = 3, -- Minimum prompt window height (rows)
+		input_max_height = 10, -- Maximum auto-expanded prompt height (rows)
+		show_thoughts = true, -- Render model reasoning blocks
+		collapse_thoughts = false, -- Start with reasoning blocks collapsed (toggle with `zt`)
+		auto_warmup = true, -- Silently warm up session & model list when opening panel
+		notify_on_background_done = true, -- Notify when a turn finishes while panel is closed
+		submit_on_enter_insert = false, -- Submit on `<CR>` in Insert mode (otherwise `<C-s>` or Normal `<CR>`)
+		flush_interval_ms = 16, -- Streaming render throttle interval (ms)
+	},
+	keymaps = {
+		send = "<CR>", -- Send prompt (Normal mode in input pane)
+		send_insert = "<C-s>", -- Send prompt (Insert mode in input pane)
+		cancel = "<C-c>", -- Cancel active turn & pending permissions
+		close = "q", -- Close AGY panel and restore previous window focus
+		switch_pane = "<Tab>", -- Switch focus between chat and prompt panes
+		toggle_layout = "gl", -- Toggle between split and floating layouts
+		toggle_thoughts = "zt", -- Fold/unfold reasoning blocks
+		attach_file = "<C-g>", -- Pick & attach a workspace file/buffer as context
+		clear_attachments = "gx", -- Clear staged context attachments
+		switch_model = "gm", -- Switch active model
+		switch_mode = "gM", -- Switch execution mode
+		switch_effort = "gt", -- Switch reasoning effort (`thought_level`)
+		sessions = "gs", -- Load a saved CLI session
+		fork = "gf", -- Fork the current session
+		new_session = "gn", -- Start a fresh session
+	},
+})
+```
+
+</details>
+
+### Lualine Integration
+
+`require("agy").status` returns an empty string before a session starts (zero startup overhead) and displays the live phase, model, mode, and token usage once active:
+
+```lua
+require("lualine").setup({
+	sections = {
+		lualine_x = {
+			{ require("agy").status },
+			"encoding",
+			"filetype",
+		},
+	},
+})
+```
+
+### Highlight Groups
+
+<details>
+<summary>Customizable highlight groups (all defined with <code>default = true</code>)</summary>
+
+All highlight groups respect user/colorscheme overrides and automatically re-apply on `ColorScheme`:
+
+| Group | Usage |
 | :--- | :--- |
-| `:AgyToggle` / `:AgyOpen` / `:AgyClose` | 打开、切换或关闭右侧双窗对话面板 |
-| `:[range]AgySend [prompt]` | 采集当前文件或 Visual 选区，附加 `[prompt]` 时立即发送 |
-| `:AgyDiag[!] [prompt]` | 采集当前 Buffer（加 `!` 仅当前行）LSP Diagnostics 发送排查 |
-| `:AgySessions` / `:AgyNew` / `:AgyFork` | 加载历史 CLI 会话、新建会话或分叉当前会话 |
-| `:AgyModel` / `:AgyMode` / `:AgyEffort` | 动态切换可用模型、执行模式 (`default`/`accept-edits`/`auto`/`plan`) 与思考挡位 |
-| `:AgyCancel` / `:AgyLog` | 中断当前轮次（含挂起权限弹窗）或查看 `agy acp` `stderr` 日志 |
+| `AgyUserBadge` / `AgyAssistantBadge` | User and assistant role badges |
+| `AgyThoughtHeader` / `AgyThoughtText` | Collapsible thinking block header and body |
+| `AgyToolPending` / `AgyToolRunning` / `AgyToolDone` / `AgyToolFailed` | Tool execution status lines |
+| `AgyPlanHeader` / `AgyPlanActive` / `AgyPlanDone` | Agent plan checklist |
+| `AgyMention` / `AgySlashCmd` | `@` mentions and `/` commands in prompt input |
+| `AgyWinbarTitle` / `AgyWinbarMeta` / `AgyWinbarBadge*` | Chat winbar & floating title status badges |
+| `AgyInputWinbar` / `AgyInputAttach` | Input title bar and staged attachment tags |
+| `AgyFloatBorder` / `AgyInputFloatBorder` | Floating chat and prompt window borders |
+| `AgyPermBorder` / `AgyPermTitle` / `AgyPermKey` / `AgyPermOption` | Permission approval dialog |
 
-## 路线图 (Roadmap)
-
-- [x] **立项与架构基线 (RFC v0.1)**：完成 `agy acp` 协议实测采样、分层状态机设计与微任务拆解
-- [x] **Phase 1 (v0.1 MVP)**：
-  - NDJSON 异步传输层与双向 JSON-RPC 2.0 路由器
-  - 会话状态机（`new` / `list` / `resume` / `load` / `fork` / `close` / `cancel` / `set_config_option`）
-  - `fs/*` 脏 Buffer 读取桥接、写入落盘同步与 `session/request_permission` 授权拦截器
-  - 右侧流式 Chat UI + 输入框 + 选区/LSP 诊断上下文注入 + Picker & Lualine 状态组件
-- [ ] **Phase 2 (v0.2 增强)**：
-  - 编辑器内联 Diff Hunk 逐块审阅（Accept / Reject）
-  - 内置轻量 HTTP MCP Server 对接 `agy acp --ide-mcp-port`
+</details>
 
 ---
 
-## 工程文档导航
+## 🚀 Usage
 
-详细架构设计、ACP 双向报文契约与工程规范请查阅 [`project_wiki/README.md`](project_wiki/README.md)。
+See `:help agy` inside Neovim for full built-in Vimdoc documentation.
 
-## License
+### Commands
+
+| Command | Description |
+| :--- | :--- |
+| `:AgyToggle [float\|split]` | Toggle the AGY panel (optionally forcing a layout) |
+| `:AgyLayout [float\|split]` | Switch dynamically between `split` and `float` layouts |
+| `:AgyOpen [float\|split]` | Open and focus the AGY prompt window |
+| `:AgyClose` | Close the AGY panel and restore previous window focus |
+| `:[range]AgySend [prompt]` | Attach current buffer or visual selection; submits immediately if `[prompt]` is given |
+| `:AgyDiag[!] [prompt]` | Send LSP diagnostics for current buffer (`!` for current line only) |
+| `:AgySessions` | Browse and load a saved AGY CLI session |
+| `:AgyNew` | Start a fresh AGY session |
+| `:AgyFork` | Fork the current AGY session |
+| `:AgyModel` | Switch active AI model |
+| `:AgyMode` | Switch execution mode (`default` / `accept-edits` / `auto` / `plan`) |
+| `:AgyEffort` | Switch thinking effort level (`thought_level`) |
+| `:AgyCancel` | Cancel the active turn and any pending permission dialogs |
+| `:AgyLog` | Open a scratch split showing `agy acp` `stderr` logs |
+
+### Panel Keymaps
+
+| Key | Mode | Action |
+| :--- | :--- | :--- |
+| `<CR>` | Normal (Input) | Send prompt |
+| `<C-s>` | Insert (Input) | Send prompt |
+| `<C-p>` / `<C-n>` | Insert (Input) | Cycle prompt history (or navigate completion popup) |
+| `<Tab>` | Normal | Switch focus between chat and input panes |
+| `q` | Normal | Close panel and return to previous window |
+| `gl` | Normal | Toggle split / floating layout |
+| `zt` | Normal | Fold / unfold thinking blocks |
+| `<C-g>` | Normal / Insert | Attach a workspace file or open buffer as context |
+| `gx` | Normal | Clear staged context attachments |
+| `<C-c>` | Normal / Insert | Cancel active turn |
+| `gm` / `gM` / `gt` | Normal | Switch model / execution mode / thinking effort |
+| `gs` / `gf` / `gn` | Normal | Load session / fork session / new session |
+| `1-9` / `y` / `n` / `<Esc>` | Permission Dialog | Select option / allow once / reject once / cancel |
+
+### `@` Context Mentions & `/` Slash Commands
+
+Type `@` or `/` in the prompt window to trigger live fuzzy completion:
+
+- **Context Mentions (`@`)**:
+  - `@buffer` — Embed the previously active source buffer (including unsaved changes)
+  - `@diagnostics` — Embed LSP diagnostics from the previously active buffer
+  - `@path/to/file` / `@path/to/file#L10-L20` — Embed a file or specific line range (uses in-memory buffer if open)
+  - `@dir/` — Reference a workspace directory
+  - `@rules:<name>` — Embed project or global rules (`AGENTS.md`, `.agents/rules/*.md`, `~/.gemini/config/rules/*.md`)
+- **Slash Commands (`/`)**:
+  - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/cancel`, `/log`
+  - **Server commands & skills**: Dynamically populated from `agy acp` (`available_commands_update`)
+
+---
+
+## 🗺️ Roadmap
+
+- [x] **v0.1 MVP**:
+  - Pure Lua NDJSON async transport & bidirectional JSON-RPC 2.0 router
+  - Full session FSM (`new` / `list` / `load` / `resume` / `fork` / `close` / `cancel` / `set_config_option`)
+  - Dirty-buffer-aware `fs/read_text_file`, guarded `fs/write_text_file`, and floating `session/request_permission` dialogs
+  - Dual-pane Split & Floating UI, `@` mentions, `/` slash completion, built-in floating pickers, and `lualine.nvim` status component
+- [ ] **v0.2 Enhancements**:
+  - Inline Diff hunk review (`Accept` / `Reject` per hunk inside Neovim buffers)
+  - Lightweight built-in HTTP MCP server integration via `agy acp --ide-mcp-port`
+
+---
+
+## 🧪 Development & Testing
+
+```bash
+# Run the full headless test suite (unit + ACP integration tests)
+nvim --headless -u scripts/minimal_init.lua -l tests/run_all.lua
+
+# Check Lua code formatting (requires stylua)
+stylua --check lua/ plugin/ tests/
+```
+
+For architecture design, ACP protocol contracts, and engineering guidelines, see [`project_wiki/README.md`](project_wiki/README.md).
+
+---
+
+## 📄 License
 
 [MIT](LICENSE)
