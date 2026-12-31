@@ -154,6 +154,7 @@ require("agy").setup({
 		notify_on_background_done = true, -- Notify when a turn finishes while panel is closed
 		submit_on_enter_insert = false, -- Submit on `<CR>` in Insert mode (otherwise `<C-s>` or Normal `<CR>`)
 		flush_interval_ms = 16, -- Streaming render throttle interval (ms)
+		close_if_last_window = false, -- false | true / "quit" (quit tab/Neovim) | "enew" (close AGY to empty buffer)
 	},
 	keymaps = {
 		send = "<CR>", -- Send prompt (Normal mode in input pane)

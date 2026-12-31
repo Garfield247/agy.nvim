@@ -349,4 +349,35 @@ if __name__ == "__main__":
         sys.exit(1)
     test_real_floating_modals_and_keymaps()
     test_user_real_config_pty()
+
+    # Verify close_if_last_window = "quit" exits real Neovim automatically when last non-AGY window closes
+    res_fd, res_path = tempfile.mkstemp(suffix=".json")
+    os.close(res_fd)
+    try:
+        auto_quit_lua = r"""
+local config = require("agy.config")
+config.setup({
+	ui = { layout = "split", close_if_last_window = "quit", auto_warmup = false },
+	usage = { auto_refresh = false },
+	history = { persist = false },
+	preferences = { persist = false },
+})
+local code_win = vim.api.nvim_get_current_win()
+local sess = require("agy.session").new({ cwd = vim.uv.cwd() })
+local ui = require("agy.ui.chat").new(sess)
+ui:open(false, "split")
+vim.defer_fn(function()
+	local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
+	out_f:write(vim.json.encode({ opened = ui:is_open(), layout = ui.layout }))
+	out_f:close()
+	-- Close the only normal window without calling :qa!; Neovim must auto-exit on its own
+	vim.api.nvim_win_close(code_win, false)
+end, 80)
+"""
+        res = run_nvim_pty(["-u", "scripts/minimal_init.lua"], auto_quit_lua, res_path, timeout=8.0)
+        assert res["opened"] is True and res["layout"] == "split", res
+        print("[PASS] pty_ui_test :: close_if_last_window_quit_exits_cleanly")
+    finally:
+        if os.path.exists(res_path):
+            os.remove(res_path)
     print("===> pty_ui_test: 2/2 passed")

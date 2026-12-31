@@ -48,6 +48,7 @@ local STRINGS = {
 		["notify.session_forked"] = "[AGY] Session forked.",
 		["notify.new_session"] = "[AGY] New session started.",
 		["notify.restarted"] = "[AGY] ACP runtime restarted.",
+		["notify.auto_close_unsaved"] = "[AGY] Unsaved modified buffer(s) exist; save or run `:qa!` to quit.",
 
 		["tool.title"] = " 󰒓 Tool Detail (q/<Esc> close) ",
 		["tool.locations"] = "- **Locations**: ",
@@ -205,6 +206,7 @@ local STRINGS = {
 		["notify.session_forked"] = "[AGY] 已分叉出新会话。",
 		["notify.new_session"] = "[AGY] 已开启新会话。",
 		["notify.restarted"] = "[AGY] agy acp 后台进程已重启。",
+		["notify.auto_close_unsaved"] = "[AGY] 存在未保存的修改缓冲区，已取消自动退出；请先保存或执行 `:qa!`。",
 
 		["tool.title"] = " 󰒓 工具调用详情 (q/<Esc> 关闭) ",
 		["tool.locations"] = "- **关联文件**: ",

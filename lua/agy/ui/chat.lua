@@ -1742,18 +1742,20 @@ function ChatUI:open(focus_input, layout_override)
 	local group_name = "AgyWinPair_" .. tostring(cwin)
 	self.win_pair_group = group_name
 
-	-- 任一伴生窗口被用户直接 :q / Q 关闭时，自动同步清理另一窗口防止半残布局
 	local win_group = vim.api.nvim_create_augroup(group_name, { clear = true })
 	vim.api.nvim_create_autocmd("WinClosed", {
 		group = win_group,
-		pattern = { tostring(cwin), tostring(iwin) },
-		once = true,
-		callback = function()
+		callback = function(ev)
+			local closed_win = tonumber(ev.match)
 			vim.schedule(function()
 				if self.closing or self.win_generation ~= expected_gen then
 					return
 				end
-				self:close()
+				if closed_win == cwin or closed_win == iwin then
+					self:close()
+					return
+				end
+				self:_maybe_auto_close_if_last_window()
 			end)
 		end,
 	})
@@ -1849,32 +1851,148 @@ function ChatUI:toggle_lang(target)
 	vim.notify(i18n.t("notify.lang_changed", next_lang), vim.log.levels.INFO)
 end
 
-function ChatUI:close()
-	if self.closing then
-		return
+---@param raw boolean|string|nil
+---@return "quit"|"enew"|nil
+local function normalize_auto_close_mode(raw)
+	if raw == true or raw == "quit" then
+		return "quit"
+	elseif raw == "enew" then
+		return "enew"
 	end
-	self.closing = true
+	return nil
+end
+
+---@return boolean
+local function has_unsaved_modified_buffer()
+	for _, b in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_valid(b) and vim.bo[b].buflisted and vim.bo[b].buftype == "" and vim.bo[b].modified then
+			return true
+		end
+	end
+	return false
+end
+
+--- 判断目标标签页内除浮窗外是否仅剩 AGY 自身窗口
+---@param tab integer|nil
+---@return boolean
+function ChatUI:_only_agy_windows_remain(tab)
+	local target_tab = tab
+		or (self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) and vim.api.nvim_win_get_tabpage(self.chat_win))
+	if not target_tab or not vim.api.nvim_tabpage_is_valid(target_tab) then
+		return false
+	end
+	local agy_count = 0
+	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(target_tab)) do
+		if vim.api.nvim_win_is_valid(w) then
+			local cfg = vim.api.nvim_win_get_config(w)
+			if (cfg.relative or "") == "" then
+				if w == self.chat_win or w == self.input_win then
+					agy_count = agy_count + 1
+				else
+					return false
+				end
+			end
+		end
+	end
+	return agy_count > 0
+end
+
+--- 释放窗口级 autocmd、补全浮窗与世代号（供 close 与自动关闭共用）
+function ChatUI:_release_window_state()
 	self.win_generation = (self.win_generation or 0) + 1
 	if self.win_pair_group then
 		pcall(vim.api.nvim_del_augroup_by_name, self.win_pair_group)
 		self.win_pair_group = nil
 	end
 	self.ac_popup:close()
-	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
-		pcall(vim.api.nvim_win_close, self.input_win, true)
-	end
-	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
-		pcall(vim.api.nvim_win_close, self.chat_win, true)
-	end
 	self.input_win = nil
 	self.chat_win = nil
-
-	if self.prev_win and vim.api.nvim_win_is_valid(self.prev_win) then
-		pcall(vim.api.nvim_set_current_win, self.prev_win)
-	end
 	self.prev_win = nil
-	self.closing = false
 	self:_sync_spinner()
+end
+
+--- 当分屏模式下关闭其它窗口至仅剩 AGY 时，按配置执行自动退出或退回空窗口
+---@return boolean triggered
+function ChatUI:_maybe_auto_close_if_last_window()
+	local mode = normalize_auto_close_mode(config.get().ui.close_if_last_window)
+	if not mode or self.closing or self.layout ~= "split" or not self:is_open() then
+		return false
+	end
+	if not self:_only_agy_windows_remain() then
+		return false
+	end
+
+	if mode == "enew" then
+		local cwin = self.chat_win
+		if cwin and vim.api.nvim_win_is_valid(cwin) then
+			pcall(vim.api.nvim_set_current_win, cwin)
+		end
+		vim.cmd("topleft vnew")
+		self.prev_win = vim.api.nvim_get_current_win()
+		self:close()
+		return true
+	end
+
+	-- "quit" 模式：多 Tab 关闭当前标签页，单 Tab 无未保存修改时安全退出 Neovim
+	if #vim.api.nvim_list_tabpages() > 1 then
+		self.closing = true
+		local cwin = self.chat_win
+		self:_release_window_state()
+		if cwin and vim.api.nvim_win_is_valid(cwin) then
+			pcall(vim.api.nvim_set_current_win, cwin)
+		end
+		self.closing = false
+		pcall(vim.cmd, "tabclose")
+		return true
+	end
+
+	if has_unsaved_modified_buffer() then
+		if #vim.api.nvim_list_uis() > 0 then
+			local cwin = self.chat_win
+			if cwin and vim.api.nvim_win_is_valid(cwin) then
+				pcall(vim.api.nvim_set_current_win, cwin)
+			end
+			pcall(vim.cmd, "confirm qa")
+			return true
+		end
+		vim.notify(i18n.t("notify.auto_close_unsaved"), vim.log.levels.WARN)
+		return false
+	end
+
+	self.closing = true
+	local iwin = self.input_win
+	local cwin = self.chat_win
+	self:_release_window_state()
+	if iwin and vim.api.nvim_win_is_valid(iwin) then
+		pcall(vim.api.nvim_win_close, iwin, true)
+	end
+	if cwin and vim.api.nvim_win_is_valid(cwin) then
+		pcall(vim.api.nvim_set_current_win, cwin)
+	end
+	self.closing = false
+	pcall(vim.cmd, "silent! quit")
+	return true
+end
+
+function ChatUI:close()
+	if self.closing then
+		return
+	end
+	self.closing = true
+	local prev = self.prev_win
+	local iwin = self.input_win
+	local cwin = self.chat_win
+	self:_release_window_state()
+	if iwin and vim.api.nvim_win_is_valid(iwin) then
+		pcall(vim.api.nvim_win_close, iwin, true)
+	end
+	if cwin and vim.api.nvim_win_is_valid(cwin) then
+		pcall(vim.api.nvim_win_close, cwin, true)
+	end
+	if prev and vim.api.nvim_win_is_valid(prev) then
+		pcall(vim.api.nvim_set_current_win, prev)
+	end
+	self.closing = false
 end
 
 function ChatUI:toggle()

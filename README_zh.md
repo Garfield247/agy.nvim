@@ -154,6 +154,7 @@ require("agy").setup({
 		notify_on_background_done = true, -- 面板关闭且后台轮次完成时弹出通知
 		submit_on_enter_insert = false, -- Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 		flush_interval_ms = 16, -- 流式渲染节流间隔（毫秒）
+		close_if_last_window = false, -- 其它窗口关闭仅剩 AGY 时自动处理：false 禁用 / true|"quit" 退出当前 Tab 或 Neovim / "enew" 退回空白窗口
 	},
 	keymaps = {
 		send = "<CR>", -- 输入窗发送键（Normal 模式）

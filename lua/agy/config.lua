@@ -20,6 +20,7 @@ local M = {}
 ---@field notify_on_background_done boolean 面板关闭且后台任务结束时是否弹出完成通知
 ---@field submit_on_enter_insert boolean Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 ---@field flush_interval_ms integer 流式渲染节流间隔（毫秒）
+---@field close_if_last_window boolean|"quit"|"enew" 当其它普通窗口全部关闭、仅剩 AGY 窗口时的自动处理策略（false 禁用 / true|"quit" 退出当前 Tab 或 Neovim / "enew" 退回空白缓冲区）
 
 ---@class AgyUsageConfig
 ---@field auto_refresh boolean 是否在打开面板与每轮对话结束后按冷却时间异步刷新 5h/7w 配额
@@ -115,6 +116,7 @@ M.defaults = {
 		notify_on_background_done = true,
 		submit_on_enter_insert = false,
 		flush_interval_ms = 16,
+		close_if_last_window = false,
 	},
 	keymaps = {
 		send = "<CR>",
@@ -175,8 +177,13 @@ local function validate(cfg)
 		"agy.config: `ui.input_max_height` must be >= `ui.input_min_height`"
 	)
 	assert(
-		type(cfg.ui.flush_interval_ms) == "number" and cfg.ui.flush_interval_ms >= 0,
+		cfg.ui.flush_interval_ms and type(cfg.ui.flush_interval_ms) == "number" and cfg.ui.flush_interval_ms >= 0,
 		"agy.config: `ui.flush_interval_ms` must be >= 0"
+	)
+	local auto_close = cfg.ui.close_if_last_window
+	assert(
+		auto_close == false or auto_close == true or auto_close == "quit" or auto_close == "enew",
+		"agy.config: `ui.close_if_last_window` must be false, true, 'quit', or 'enew'"
 	)
 	assert(
 		type(cfg.usage.ttl_sec) == "number" and cfg.usage.ttl_sec >= 0,

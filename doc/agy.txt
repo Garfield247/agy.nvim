@@ -71,6 +71,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
             show_thoughts = true,
             notify_on_background_done = true,
             flush_interval_ms = 16,
+            close_if_last_window = false, -- false | true/"quit" | "enew"
         },
     })
 <
