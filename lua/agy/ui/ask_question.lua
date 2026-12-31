@@ -1,5 +1,6 @@
 -- Agent ask_question 居中交互式浮窗：支持单选（1-9 直选）、多选（Space 勾选）、o 自定义输入与多题向导
 local highlights = require("agy.ui.highlights")
+local i18n = require("agy.i18n")
 
 local M = {}
 
@@ -207,8 +208,14 @@ function M.prompt(payload, on_submit)
 		option_row_map = {}
 
 		local title = #questions > 1
-				and string.format(" 󰋗 Antigravity Question [%d/%d]%s ", current_q, #questions, multi and " (Multi)" or "")
-			or string.format(" 󰋗 Antigravity Question%s ", multi and " (Multi)" or "")
+				and string.format(
+					" 󰋗 %s [%d/%d]%s ",
+					i18n.t("ask.title"),
+					current_q,
+					#questions,
+					multi and i18n.t("ask.multi_tag") or ""
+				)
+			or string.format(" 󰋗 %s%s ", i18n.t("ask.title"), multi and i18n.t("ask.multi_tag") or "")
 
 		local q_wrapped = wrap_text(q.question or "Please choose:", width - 4)
 		for _, ql in ipairs(q_wrapped) do
@@ -248,7 +255,7 @@ function M.prompt(payload, on_submit)
 
 		for ci, custom in ipairs(ans.custom_texts) do
 			local row_idx = #lines
-			table.insert(lines, string.format("  [*] [Other] %s", custom))
+			table.insert(lines, i18n.t("ask.other_tag") .. custom)
 			option_row_map[row_idx + 1] = { kind = "custom", idx = ci }
 			table.insert(hls, { line = row_idx, hl = "AgyAskOptionSelected" })
 		end
@@ -257,12 +264,13 @@ function M.prompt(payload, on_submit)
 		table.insert(lines, " " .. string.rep("─", math.max(10, width - 2)))
 		table.insert(hls, { line = #lines - 1, hl = "AgySeparator" })
 
-		local hint_parts = multi and { "<1-9>/<Space> Toggle", "<CR> Next/Submit", "o Other" }
-			or { "<1-9> Choose", "<CR> Confirm", "o Other" }
+		local hint_parts = multi
+				and { i18n.t("ask.hint_toggle"), i18n.t("ask.hint_next"), i18n.t("ask.hint_other") }
+			or { i18n.t("ask.hint_choose"), i18n.t("ask.hint_confirm"), i18n.t("ask.hint_other") }
 		if current_q > 1 then
-			table.insert(hint_parts, "<BS> Back")
+			table.insert(hint_parts, i18n.t("ask.hint_back"))
 		end
-		table.insert(hint_parts, "<Esc>/q Hide (ga reopen)")
+		table.insert(hint_parts, i18n.t("ask.hint_hide"))
 		table.insert(lines, " " .. table.concat(hint_parts, " · "))
 		table.insert(hls, { line = #lines - 1, hl = "AgyPlaceholder" })
 
@@ -421,7 +429,7 @@ function M.prompt(payload, on_submit)
 				ans.selected_indices = { entry.idx }
 			end
 			if #ans.selected_indices == 0 and #ans.custom_texts == 0 then
-				vim.notify("[AGY] Please select at least one option (or press `o` for custom input).", vim.log.levels.WARN)
+				vim.notify(i18n.t("ask.need_option"), vim.log.levels.WARN)
 				return
 			end
 			advance_or_submit()
@@ -437,7 +445,7 @@ function M.prompt(payload, on_submit)
 	end)
 
 	map("o", function()
-		vim.ui.input({ prompt = "Other (custom answer): " }, function(input)
+		vim.ui.input({ prompt = i18n.t("ask.other_prompt") }, function(input)
 			if not input or vim.trim(input) == "" then
 				return
 			end

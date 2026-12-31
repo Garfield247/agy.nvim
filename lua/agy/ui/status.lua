@@ -1,20 +1,41 @@
 -- 状态栏与 Chat Winbar 格式化组件（支持高亮徽章、Spinner 动效与 lualine.nvim 零侵入挂载）
+local i18n = require("agy.i18n")
 local usage = require("agy.usage")
 
 local M = {}
 
 local SPINNER_FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
-local PHASE_STYLE = {
-	IDLE = { label = "Idle", hl = "AgyWinbarBadgeIdle" },
-	CONNECTING = { label = "Connecting", hl = "AgyWinbarBadgeRunning" },
-	LOADING = { label = "Loading", hl = "AgyWinbarBadgeRunning" },
-	READY = { label = "Ready", hl = "AgyWinbarBadgeReady" },
-	RUNNING = { label = "Thinking", hl = "AgyWinbarBadgeRunning" },
-	AWAITING_PERMISSION = { label = "Permission?", hl = "AgyWinbarBadgeWarn" },
-	CLOSING = { label = "Closing", hl = "AgyWinbarBadgeIdle" },
-	DEAD = { label = "Disconnected", hl = "AgyWinbarBadgeDead" },
+local PHASE_HL = {
+	IDLE = "AgyWinbarBadgeIdle",
+	CONNECTING = "AgyWinbarBadgeRunning",
+	LOADING = "AgyWinbarBadgeRunning",
+	READY = "AgyWinbarBadgeReady",
+	RUNNING = "AgyWinbarBadgeRunning",
+	AWAITING_PERMISSION = "AgyWinbarBadgeWarn",
+	CLOSING = "AgyWinbarBadgeIdle",
+	DEAD = "AgyWinbarBadgeDead",
 }
+
+---@param phase string|nil
+---@return { label: string, hl: string }
+local function phase_style(phase)
+	local hl = PHASE_HL[phase]
+	return {
+		label = hl and i18n.t("phase." .. phase) or tostring(phase or ""),
+		hl = hl or "AgyWinbarBadgeIdle",
+	}
+end
+
+---@param session AgySession|nil
+---@return string
+local function session_display_title(session)
+	local raw = session and session.title
+	if not raw or raw == "" or raw == "New Session" then
+		return i18n.t("status.new_session")
+	end
+	return raw
+end
 
 ---@param idx integer
 ---@return string
@@ -60,7 +81,7 @@ function M.lualine(session, spinner_idx)
 	if not session or (session.phase == "IDLE" and not session.session_id) then
 		return ""
 	end
-	local st = PHASE_STYLE[session.phase] or { label = session.phase }
+	local st = phase_style(session.phase)
 	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		return string.format("󰚩 %s %s", M.spinner(spinner_idx or 1), st.label)
 	elseif session.phase == "AWAITING_PERMISSION" or session.phase == "DEAD" then
@@ -82,12 +103,12 @@ end
 ---@param spinner_idx integer|nil
 ---@return string
 function M.winbar(session, spinner_idx)
-	local title = (session.title or "New Session"):gsub("%%", "%%%%")
+	local title = session_display_title(session):gsub("%%", "%%%%")
 	if #title > 28 then
 		title = title:sub(1, 27) .. "…"
 	end
 
-	local st = PHASE_STYLE[session.phase] or { label = session.phase, hl = "AgyWinbarBadgeIdle" }
+	local st = phase_style(session.phase)
 	local badge_text = st.label
 	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		badge_text = M.spinner(spinner_idx or 1) .. " " .. st.label
@@ -173,12 +194,12 @@ end
 ---@param spinner_idx integer|nil
 ---@return { [1]: string, [2]: string }[]
 function M.float_title_chunks(session, spinner_idx)
-	local title = session.title or "New Session"
+	local title = session_display_title(session)
 	if #title > 28 then
 		title = title:sub(1, 27) .. "…"
 	end
 
-	local st = PHASE_STYLE[session.phase] or { label = session.phase, hl = "AgyWinbarBadgeIdle" }
+	local st = phase_style(session.phase)
 	local badge_text = st.label
 	if session.phase == "RUNNING" or session.phase == "CONNECTING" or session.phase == "LOADING" then
 		badge_text = M.spinner(spinner_idx or 1) .. " " .. st.label

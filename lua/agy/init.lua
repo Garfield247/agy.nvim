@@ -1,5 +1,6 @@
 -- agy.nvim 公共门面入口：统筹 Session、ChatUI、Context 与 Picker
 local config = require("agy.config")
+local i18n = require("agy.i18n")
 local status = require("agy.ui.status")
 
 local M = {}
@@ -68,7 +69,7 @@ local function ensure_runtime()
 			sess:fork_session(nil, nil, function(err)
 				loader:stop()
 				if not err then
-					vim.notify("[AGY] Session forked.", vim.log.levels.INFO)
+					vim.notify(i18n.t("notify.session_forked"), vim.log.levels.INFO)
 					ui:open(true)
 				end
 			end)
@@ -79,7 +80,7 @@ local function ensure_runtime()
 			sess:new_session(cwd, function(err)
 				loader:stop()
 				if not err then
-					vim.notify("[AGY] New session started.", vim.log.levels.INFO)
+					vim.notify(i18n.t("notify.new_session"), vim.log.levels.INFO)
 					ui:open(true)
 				end
 			end)
@@ -93,7 +94,7 @@ local function ensure_runtime()
 			sess:restart(cwd, function(err)
 				loader:stop()
 				if not err then
-					vim.notify("[AGY] ACP runtime restarted.", vim.log.levels.INFO)
+					vim.notify(i18n.t("notify.restarted"), vim.log.levels.INFO)
 					ui:flush_render()
 				end
 			end)
@@ -146,6 +147,18 @@ end
 function M.toggle_layout(target)
 	local _, ui = ensure_runtime()
 	ui:toggle_layout(target)
+end
+
+---@param target "top"|"bottom"|nil
+function M.toggle_status_position(target)
+	local _, ui = ensure_runtime()
+	ui:toggle_status_position(target)
+end
+
+---@param lang "en"|"zh"|nil
+function M.set_lang(lang)
+	local _, ui = ensure_runtime()
+	ui:toggle_lang(lang)
 end
 
 ---@param layout_override "split"|"float"|nil

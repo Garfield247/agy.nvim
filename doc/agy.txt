@@ -19,6 +19,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 
 :AgyToggle [float|split] Toggle the AGY chat and prompt panel (optional layout).
 :AgyLayout [float|split] Switch dynamically between floating and split layout.
+:AgyStatusPos [top|bottom] Switch status bar placement between top and bottom.
+:AgyLang [en|zh]         Switch UI language between English and Chinese.
 :AgyOpen [float|split]   Open and focus the AGY prompt window.
 :AgyClose               Close the AGY sidebar windows.
 :AgySend [prompt]       Attach current buffer (or visual selection range) as
@@ -44,6 +46,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
     require("agy").setup({
         cmd = "agy",
         args = { "acp", "--process-per-session" },
+        lang = "en", -- or "zh" for Simplified Chinese UI
         auto_checktime = true,
         usage = {
             auto_refresh = true,
@@ -59,6 +62,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
         },
         ui = {
             layout = "split", -- or "float"
+            status_position = "top", -- or "bottom"
             position = "right",
             width = 0.42,
             float = { width = 0.82, height = 0.82, border = "rounded" },

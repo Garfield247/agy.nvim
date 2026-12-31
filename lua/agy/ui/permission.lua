@@ -1,4 +1,6 @@
 -- 权限审批居中圆角浮窗：支持数字键 1-9、y/n、光标回车与 Esc 取消
+local i18n = require("agy.i18n")
+
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("agy_perm_float")
@@ -29,8 +31,8 @@ function M.prompt(params, decide)
 	local title = tostring(tool.title or "Execute agent action")
 
 	local lines = {
-		"   Action: " .. title,
-		" 󰒓  Kind:   " .. kind,
+		i18n.t("perm.action") .. title,
+		i18n.t("perm.kind") .. kind,
 		"",
 	}
 
@@ -43,7 +45,7 @@ function M.prompt(params, decide)
 		max_width = math.max(max_width, #row + 4)
 	end
 	table.insert(lines, "")
-	table.insert(lines, "  <1-9> Choose · <CR> Confirm · <Esc>/q Cancel")
+	table.insert(lines, i18n.t("perm.footer"))
 	max_width = math.max(max_width, #lines[#lines] + 2)
 
 	local width = math.min(max_width, vim.o.columns - 6)
@@ -72,7 +74,7 @@ function M.prompt(params, decide)
 		col = math.max(1, math.floor((vim.o.columns - width) / 2)),
 		style = "minimal",
 		border = "rounded",
-		title = " 󰒃 Antigravity Permission Request ",
+		title = i18n.t("perm.title"),
 		title_pos = "center",
 		zindex = 200,
 	})

@@ -227,6 +227,19 @@ require("agy.mentions").scan_workspace_async(vim.uv.cwd(), function()
 									vim.defer_fn(function()
 										vim.api.nvim_input("<CR>")
 										vim.defer_fn(function()
+											-- 当前处于 split 布局：先测 split bottom statusline，再切回 float 验证 footer 与中文渲染
+											ui:toggle_status_position("bottom")
+											results.split_bottom_ok = (vim.wo[ui.chat_win].winbar == "" and vim.wo[ui.chat_win].statusline:find("AgyWinbar", 1, true) ~= nil)
+											ui:toggle_layout("float")
+											local ccfg_bot = vim.api.nvim_win_get_config(ui.chat_win)
+											results.bottom_footer_ok = (ccfg_bot.footer ~= nil and ccfg_bot.title == nil)
+											ui:toggle_lang("zh")
+											local ccfg_zh = vim.api.nvim_win_get_config(ui.chat_win)
+											local zh_footer_txt = ccfg_zh.footer and ccfg_zh.footer[1] and ccfg_zh.footer[1][1] or ""
+											local zh_chat_txt = table.concat(vim.api.nvim_buf_get_lines(ui.chat_buf, 0, -1, false), "\n")
+											results.zh_footer_ok = (zh_footer_txt:find("空闲", 1, true) ~= nil)
+											results.zh_chat_ok = (zh_chat_txt:find("已就绪", 1, true) ~= nil)
+
 											feed("q")
 											results.closed_cleanly = not ui:is_open()
 											results.focus_restored = (vim.api.nvim_get_current_win() == origin_win)
@@ -271,6 +284,10 @@ end)
         assert res["layout_after_palette"] == "split", res
         assert res["open_after_palette"] is True, res
         assert res["slash_model_ran"] is True, res
+        assert res["split_bottom_ok"] is True, res
+        assert res["bottom_footer_ok"] is True, res
+        assert res["zh_footer_ok"] is True, res
+        assert res["zh_chat_ok"] is True, res
         assert res["closed_cleanly"] is True
         assert res["focus_restored"] is True
         print("[PASS] pty_ui_test :: real_floating_modals_and_keymaps")
@@ -286,9 +303,11 @@ def test_user_real_config_pty() -> None:
         lua_driver = r"""
 local agy = require("agy")
 agy.setup({
-	ui = { layout = "float", auto_warmup = false },
+	lang = "zh",
+	ui = { layout = "float", status_position = "bottom", auto_warmup = false },
 	usage = { auto_refresh = false },
 	history = { persist = false },
+	preferences = { persist = false },
 })
 local origin = vim.api.nvim_get_current_win()
 vim.cmd("AgyToggle")
@@ -299,6 +318,7 @@ local results = {
 	prompt_ft = vim.bo[cur_buf].filetype,
 	blink_disabled = vim.b[cur_buf].completion == false,
 	is_float = vim.api.nvim_win_get_config(cur_win).relative == "editor",
+	input_has_footer = vim.api.nvim_win_get_config(cur_win).footer ~= nil,
 	has_errmsg = vim.v.errmsg ~= "",
 	errmsg = vim.v.errmsg,
 }
@@ -314,6 +334,7 @@ vim.cmd("qa!")
         assert res["prompt_ft"] == "agy_prompt", res
         assert res["blink_disabled"] is True, res
         assert res["is_float"] is True, res
+        assert res["input_has_footer"] is True, res
         assert res["has_errmsg"] is False, f"unexpected errmsg: {res['errmsg']}"
         assert res["focus_restored"] is True, res
         print("[PASS] pty_ui_test :: user_real_config_pty")

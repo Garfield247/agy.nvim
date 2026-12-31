@@ -5,6 +5,7 @@ local config = require("agy.config")
 local help_palette = require("agy.ui.help_palette")
 local highlights = require("agy.ui.highlights")
 local history_mod = require("agy.history")
+local i18n = require("agy.i18n")
 local mentions = require("agy.mentions")
 local prefs_mod = require("agy.prefs")
 local select_ui = require("agy.ui.select")
@@ -108,16 +109,16 @@ function M.render_turns(session, opts)
 		push(" 󰚩 Antigravity ACP ", "AgyAssistantBadge")
 		push("", nil)
 		if session.phase == "LOADING" or session.phase == "CONNECTING" then
-			local hint = session.loading_session_id and "Loading session history..."
-				or (session.phase == "CONNECTING" and "Connecting to agy acp..." or "Initializing AGY session...")
+			local hint = session.loading_session_id and i18n.t("chat.loading_history")
+				or (session.phase == "CONNECTING" and i18n.t("chat.connecting") or i18n.t("chat.initializing"))
 			push(string.format("  %s %s", status.spinner(spinner_idx), hint), "AgyGenerating")
 			return lines, marks
 		end
-		push("Ready. Write a prompt below or run `:AgySend` from any code buffer.", "AgyThoughtText")
+		push(i18n.t("chat.welcome_ready"), "AgyThoughtText")
 		push("", nil)
-		push("  gm Model · gM Mode · gt Thinking · gs Sessions · gf Fork · gn New", "AgyPlaceholder")
-		push("  zt Fold Thinking · gy Copy Code · K Tool Detail · gu Usage · ga Answer", "AgyPlaceholder")
-		push("  <C-g> Attach File · gx Clear Attach · gl Layout · <Tab> Pane · ? Shortcuts", "AgyPlaceholder")
+		push(i18n.t("chat.welcome_keys_1"), "AgyPlaceholder")
+		push(i18n.t("chat.welcome_keys_2"), "AgyPlaceholder")
+		push(i18n.t("chat.welcome_keys_3"), "AgyPlaceholder")
 		return lines, marks
 	end
 
@@ -129,7 +130,7 @@ function M.render_turns(session, opts)
 		end
 
 		if turn.role == "user" then
-			push("  You ", "AgyUserBadge")
+			push("  " .. i18n.t("chat.you") .. " ", "AgyUserBadge")
 			push("", nil)
 			append_lines(turn.text or "", "", lines)
 		else
@@ -139,19 +140,16 @@ function M.render_turns(session, opts)
 			if show_thoughts and turn.thought and turn.thought ~= "" then
 				local thought_lines = vim.split(turn.thought, "\n", { plain = true })
 				if collapse_thoughts then
-					push(
-						string.format("▸ Thinking (%d line(s) · press `zt` to expand)", #thought_lines),
-						"AgyThoughtHeader"
-					)
+					push(i18n.t("chat.thought_collapsed", #thought_lines), "AgyThoughtHeader")
 				else
-					push("▾ [Thinking]", "AgyThoughtHeader")
+					push(i18n.t("chat.thought_expanded"), "AgyThoughtHeader")
 					append_lines(turn.thought, "│ ", lines, marks, "AgyThoughtText")
 				end
 				push("", nil)
 			end
 
 			if turn.plan and #turn.plan > 0 then
-				push("󰝖 Plan", "AgyPlanHeader")
+				push("󰝖 " .. i18n.t("chat.plan_title"), "AgyPlanHeader")
 				for _, step in ipairs(turn.plan) do
 					local st = step.status
 					local box = st == "completed" and "✓" or (st == "in_progress" and status.spinner(spinner_idx) or "○")
@@ -178,7 +176,7 @@ function M.render_turns(session, opts)
 			if turn.text and turn.text ~= "" then
 				append_lines(turn.text, "", lines)
 			elseif not turn.stop_reason then
-				push(string.format("  %s Generating response...", status.spinner(spinner_idx)), "AgyGenerating")
+				push(string.format("  %s %s", status.spinner(spinner_idx), i18n.t("chat.generating")), "AgyGenerating")
 			end
 		end
 	end
@@ -642,7 +640,7 @@ function ChatUI:_refresh_input_decorations()
 	if is_empty then
 		vim.api.nvim_buf_set_extmark(self.input_buf, input_ns, 0, 0, {
 			virt_text = {
-				{ "Ask Antigravity... (/ cmd · @ file/buffer/rules · <C-s>/<CR> send)", "AgyPlaceholder" },
+				{ i18n.t("chat.input_placeholder"), "AgyPlaceholder" },
 			},
 			virt_text_pos = "overlay",
 		})
@@ -726,7 +724,7 @@ function ChatUI:clear_attachments()
 	self.staged_attachments = {}
 	self.staged_tags = {}
 	self:_update_winbars()
-	vim.notify("[AGY] Cleared staged attachments.", vim.log.levels.INFO)
+	vim.notify(i18n.t("notify.attach_cleared"), vim.log.levels.INFO)
 end
 
 --- 纯函数：从 Markdown 对话文本行提取光标所在或最近的围栏代码块内容
@@ -784,13 +782,13 @@ function ChatUI:copy_code_block()
 	end
 	local code = M.extract_code_block_at(lines, row)
 	if not code or code == "" then
-		vim.notify("[AGY] No code block found in chat.", vim.log.levels.INFO)
+		vim.notify(i18n.t("notify.no_code_block"), vim.log.levels.INFO)
 		return
 	end
 	pcall(vim.fn.setreg, "+", code)
 	pcall(vim.fn.setreg, '"', code)
 	local line_cnt = #vim.split(code, "\n", { plain = true })
-	vim.notify(string.format("[AGY] Copied %d line(s) from code block.", line_cnt), vim.log.levels.INFO)
+	vim.notify(i18n.t("notify.copied_code", line_cnt), vim.log.levels.INFO)
 end
 
 ---@param tool AgyToolView
@@ -811,7 +809,7 @@ local function open_tool_detail_modal(tool)
 			end
 		end
 		if #locs > 0 then
-			table.insert(out_lines, "- **Locations**: `" .. table.concat(locs, "`, `") .. "`")
+			table.insert(out_lines, i18n.t("tool.locations") .. "`" .. table.concat(locs, "`, `") .. "`")
 		end
 	end
 
@@ -832,7 +830,7 @@ local function open_tool_detail_modal(tool)
 
 	if tool.raw_input ~= nil then
 		local encoded = type(tool.raw_input) == "table" and vim.json.encode(tool.raw_input) or tostring(tool.raw_input)
-		append_section("Input", encoded, "json")
+		append_section(i18n.t("tool.input"), encoded, "json")
 	end
 
 	if type(tool.raw_content) == "table" and #tool.raw_content > 0 then
@@ -855,7 +853,7 @@ local function open_tool_detail_modal(tool)
 	end
 
 	if tool.raw_output ~= nil then
-		append_section("Output", tool.raw_output, type(tool.raw_output) == "table" and "json" or "")
+		append_section(i18n.t("tool.output"), tool.raw_output, type(tool.raw_output) == "table" and "json" or "")
 	end
 
 	local buf = vim.api.nvim_create_buf(false, true)
@@ -876,7 +874,7 @@ local function open_tool_detail_modal(tool)
 		col = math.max(1, math.floor((vim.o.columns - width) / 2)),
 		style = "minimal",
 		border = "rounded",
-		title = " 󰒓 Tool Detail (q/<Esc> close) ",
+		title = i18n.t("tool.title"),
 		title_pos = "center",
 		zindex = 210,
 	})
@@ -901,7 +899,7 @@ function ChatUI:inspect_tool_under_cursor()
 		end
 	end
 	if #all_tools == 0 then
-		vim.notify("[AGY] No tool calls in current session.", vim.log.levels.INFO)
+		vim.notify(i18n.t("notify.no_tools"), vim.log.levels.INFO)
 		return
 	end
 
@@ -926,7 +924,7 @@ function ChatUI:inspect_tool_under_cursor()
 	end
 
 	select_ui.open(all_tools, {
-		prompt = "󰒓 Select Tool Call to Inspect",
+		prompt = i18n.t("select.tool_title"),
 		filterable = #all_tools > 8,
 		initial_index = #all_tools,
 		format_item = function(item)
@@ -947,8 +945,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "switch_model",
 			key = km.switch_model,
-			title = "Switch Model",
-			desc = "切换当前 AI 模型",
+			title = i18n.t("palette.switch_model.title"),
+			desc = i18n.t("palette.switch_model.desc"),
 			keywords = "model 模型 ai llm",
 			run = function()
 				self:run_action("switch_model")
@@ -957,8 +955,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "switch_mode",
 			key = km.switch_mode,
-			title = "Switch Mode",
-			desc = "切换执行模式 (default/accept-edits/auto/plan)",
+			title = i18n.t("palette.switch_mode.title"),
+			desc = i18n.t("palette.switch_mode.desc"),
 			keywords = "mode 模式 plan auto",
 			run = function()
 				self:run_action("switch_mode")
@@ -967,8 +965,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "switch_effort",
 			key = km.switch_effort,
-			title = "Switch Thinking Level",
-			desc = "切换思考深度 (thought_level)",
+			title = i18n.t("palette.switch_effort.title"),
+			desc = i18n.t("palette.switch_effort.desc"),
 			keywords = "thought effort thinking 思考",
 			run = function()
 				self:run_action("switch_effort")
@@ -977,8 +975,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "sessions",
 			key = km.sessions,
-			title = "Load History Session",
-			desc = "浏览并加载历史 CLI 会话",
+			title = i18n.t("palette.sessions.title"),
+			desc = i18n.t("palette.sessions.desc"),
 			keywords = "session history 历史 会话",
 			run = function()
 				self:run_action("sessions")
@@ -987,8 +985,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "fork",
 			key = km.fork,
-			title = "Fork Session",
-			desc = "基于当前会话分叉新会话",
+			title = i18n.t("palette.fork.title"),
+			desc = i18n.t("palette.fork.desc"),
 			keywords = "fork branch 分叉",
 			run = function()
 				self:run_action("fork")
@@ -997,8 +995,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "new_session",
 			key = km.new_session,
-			title = "New Session",
-			desc = "开启全新 AGY 会话",
+			title = i18n.t("palette.new_session.title"),
+			desc = i18n.t("palette.new_session.desc"),
 			keywords = "new clear reset 新建 清空",
 			run = function()
 				self:run_action("new_session")
@@ -1007,8 +1005,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "show_usage",
 			key = km.usage,
-			title = "Quota Usage (5h/7w)",
-			desc = "查看账户 5h 与 7w 配额详情",
+			title = i18n.t("palette.show_usage.title"),
+			desc = i18n.t("palette.show_usage.desc"),
 			keywords = "usage quota 额度 配额",
 			run = function()
 				self:run_action("show_usage")
@@ -1017,18 +1015,38 @@ function ChatUI:build_palette_entries()
 		{
 			id = "toggle_layout",
 			key = km.toggle_layout,
-			title = "Toggle Float / Split",
-			desc = "切换居中浮窗与侧边分屏布局",
+			title = i18n.t("palette.toggle_layout.title"),
+			desc = i18n.t("palette.toggle_layout.desc"),
 			keywords = "layout float split 浮窗 分屏 样式",
 			run = function()
 				self:toggle_layout()
 			end,
 		},
 		{
+			id = "toggle_status_pos",
+			key = ":AgyStatusPos",
+			title = i18n.t("palette.toggle_status_pos.title"),
+			desc = i18n.t("palette.toggle_status_pos.desc"),
+			keywords = "status position top bottom winbar footer statusline 状态栏 顶部 底部",
+			run = function()
+				self:toggle_status_position()
+			end,
+		},
+		{
+			id = "toggle_lang",
+			key = ":AgyLang",
+			title = i18n.t("palette.toggle_lang.title"),
+			desc = i18n.t("palette.toggle_lang.desc"),
+			keywords = "language lang chinese english i18n 语言 中文 英文",
+			run = function()
+				self:toggle_lang()
+			end,
+		},
+		{
 			id = "toggle_thoughts",
 			key = km.toggle_thoughts,
-			title = "Toggle Thinking Fold",
-			desc = "展开或折叠模型思考过程",
+			title = i18n.t("palette.toggle_thoughts.title"),
+			desc = i18n.t("palette.toggle_thoughts.desc"),
 			keywords = "fold thought 折叠 思考",
 			run = function()
 				self:toggle_thoughts()
@@ -1037,8 +1055,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "attach_file",
 			key = km.attach_file,
-			title = "Attach File Context",
-			desc = "从打开 Buffer 或工作区附加文件",
+			title = i18n.t("palette.attach_file.title"),
+			desc = i18n.t("palette.attach_file.desc"),
 			keywords = "attach file context 附件 文件",
 			run = function()
 				self:pick_file_attachment()
@@ -1047,8 +1065,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "clear_attachments",
 			key = km.clear_attachments,
-			title = "Clear Attachments",
-			desc = "清空已暂存上下文附件",
+			title = i18n.t("palette.clear_attachments.title"),
+			desc = i18n.t("palette.clear_attachments.desc"),
 			keywords = "clear attach 清空 附件",
 			run = function()
 				self:clear_attachments()
@@ -1057,8 +1075,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "copy_code",
 			key = km.copy_code,
-			title = "Copy Code Block",
-			desc = "复制光标所在或最近代码块",
+			title = i18n.t("palette.copy_code.title"),
+			desc = i18n.t("palette.copy_code.desc"),
 			keywords = "copy yank code 复制 代码",
 			run = function()
 				self:copy_code_block()
@@ -1067,8 +1085,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "inspect_tool",
 			key = km.inspect_tool,
-			title = "Inspect Tool Detail",
-			desc = "查看 Tool 调用完整输入输出与 Diff",
+			title = i18n.t("palette.inspect_tool.title"),
+			desc = i18n.t("palette.inspect_tool.desc"),
 			keywords = "tool diff detail 详情",
 			run = function()
 				self:inspect_tool_under_cursor()
@@ -1077,8 +1095,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "answer_question",
 			key = km.answer_question,
-			title = "Answer Pending Question",
-			desc = "唤起挂起的 ask_question 交互浮窗",
+			title = i18n.t("palette.answer_question.title"),
+			desc = i18n.t("palette.answer_question.desc"),
 			keywords = "ask question 问答",
 			run = function()
 				self:open_pending_question()
@@ -1087,8 +1105,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "switch_pane",
 			key = km.switch_pane,
-			title = "Switch Pane Focus",
-			desc = "在对话窗与输入窗间切换焦点",
+			title = i18n.t("palette.switch_pane.title"),
+			desc = i18n.t("palette.switch_pane.desc"),
 			keywords = "pane window focus 窗口 切换 焦点",
 			run = function()
 				self:switch_pane()
@@ -1097,8 +1115,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "focus_input",
 			key = "i",
-			title = "Focus Prompt & Insert",
-			desc = "跳转至输入框并进入插入模式",
+			title = i18n.t("palette.focus_input.title"),
+			desc = i18n.t("palette.focus_input.desc"),
 			keywords = "input insert 输入 编辑",
 			run = function()
 				self:focus_input(true)
@@ -1107,8 +1125,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "submit_input",
 			key = km.send .. "/" .. km.send_insert,
-			title = "Submit Prompt",
-			desc = "发送当前输入框内容与附件",
+			title = i18n.t("palette.submit_input.title"),
+			desc = i18n.t("palette.submit_input.desc"),
 			keywords = "send submit 发送 提交",
 			run = function()
 				self:submit_input()
@@ -1117,8 +1135,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "cancel",
 			key = km.cancel,
-			title = "Cancel Active Turn",
-			desc = "中断当前执行轮次并释放审批弹窗",
+			title = i18n.t("palette.cancel.title"),
+			desc = i18n.t("palette.cancel.desc"),
 			keywords = "cancel stop abort 中断 停止",
 			run = function()
 				self.session:cancel()
@@ -1127,8 +1145,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "restart",
 			key = ":AgyRestart",
-			title = "Restart ACP Process",
-			desc = "重启 agy acp 后台子进程并新建会话",
+			title = i18n.t("palette.restart.title"),
+			desc = i18n.t("palette.restart.desc"),
 			keywords = "restart reboot 重启",
 			run = function()
 				self:run_action("restart")
@@ -1137,8 +1155,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "show_log",
 			key = ":AgyLog",
-			title = "View ACP Logs",
-			desc = "查看 agy acp 进程 stderr 诊断日志",
+			title = i18n.t("palette.show_log.title"),
+			desc = i18n.t("palette.show_log.desc"),
 			keywords = "log stderr debug 日志",
 			run = function()
 				self:run_action("show_log")
@@ -1147,8 +1165,8 @@ function ChatUI:build_palette_entries()
 		{
 			id = "close",
 			key = km.close,
-			title = "Close Panel",
-			desc = "关闭 AGY 面板并还原原窗口焦点",
+			title = i18n.t("palette.close.title"),
+			desc = i18n.t("palette.close.desc"),
 			keywords = "close quit exit 关闭 退出",
 			run = function()
 				self:close()
@@ -1165,7 +1183,7 @@ end
 function ChatUI:open_pending_question()
 	local pending = self.session.pending_ask_question
 	if not pending then
-		vim.notify("[AGY] No pending ask_question in current session.", vim.log.levels.INFO)
+		vim.notify(i18n.t("notify.no_pending_question"), vim.log.levels.INFO)
 		return
 	end
 	ask_question_ui.prompt(pending, function(prompt_text, display_text)
@@ -1188,7 +1206,7 @@ function ChatUI:pick_file_attachment()
 			if name ~= "" and not seen[name] then
 				seen[name] = true
 				table.insert(open_candidates, {
-					label = "● " .. vim.fn.fnamemodify(name, ":.") .. " (open buffer)",
+					label = "● " .. vim.fn.fnamemodify(name, ":.") .. i18n.t("select.open_buf_tag"),
 					path = name,
 					buf = buf,
 				})
@@ -1212,12 +1230,12 @@ function ChatUI:pick_file_attachment()
 		end
 
 		if #candidates == 0 then
-			vim.notify("[AGY] No workspace files found to attach.", vim.log.levels.INFO)
+			vim.notify(i18n.t("notify.no_workspace_files"), vim.log.levels.INFO)
 			return
 		end
 
 		select_ui.open(candidates, {
-			prompt = "󰈙 AGY Attach File Context",
+			prompt = i18n.t("select.attach_title"),
 			filterable = true,
 			format_item = function(item)
 				return item.label
@@ -1264,56 +1282,84 @@ end
 ---@param self AgyChatUI
 function ChatUI:_update_winbars()
 	local km = config.get().keymaps
+	local is_bottom = self.status_position == "bottom"
+	local prompt_bar_txt =
+		i18n.t("chat.prompt_bar", km.send, km.send_insert, km.cancel, km.switch_pane, km.toggle_layout, km.help)
+
 	if self.layout == "float" then
 		if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
-			pcall(vim.api.nvim_win_set_config, self.chat_win, {
-				title = status.float_title_chunks(self.session, self.spinner_idx),
-				title_pos = "center",
-			})
+			local status_chunks = status.float_title_chunks(self.session, self.spinner_idx)
+			pcall(
+				vim.api.nvim_win_set_config,
+				self.chat_win,
+				is_bottom
+						and {
+							title = "",
+							footer = status_chunks,
+							footer_pos = "center",
+						}
+					or {
+						title = status_chunks,
+						title_pos = "center",
+						footer = "",
+					}
+			)
 		end
 		if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
-			local attach = #self.staged_tags > 0 and (" [" .. table.concat(self.staged_tags, " ") .. "] (gx clear)") or ""
+			local attach = #self.staged_tags > 0
+					and i18n.t("chat.attach_clear_hint", table.concat(self.staged_tags, " "))
+				or ""
 			local chunks = {
-				{
-					string.format(
-						" 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s layout · %s help) ",
-						km.send,
-						km.send_insert,
-						km.cancel,
-						km.switch_pane,
-						km.toggle_layout,
-						km.help
-					),
-					"AgyInputWinbar",
-				},
+				{ prompt_bar_txt, "AgyInputWinbar" },
 			}
 			if attach ~= "" then
 				table.insert(chunks, { attach .. " ", "AgyInputAttach" })
 			end
-			pcall(vim.api.nvim_win_set_config, self.input_win, {
-				title = chunks,
-				title_pos = "left",
-			})
+			pcall(
+				vim.api.nvim_win_set_config,
+				self.input_win,
+				is_bottom
+						and {
+							title = "",
+							footer = chunks,
+							footer_pos = "left",
+						}
+					or {
+						title = chunks,
+						title_pos = "left",
+						footer = "",
+					}
+			)
 		end
 		return
 	end
 
+	local attach_sl = #self.staged_tags > 0
+			and string.format(
+				"%%#AgyInputAttach#%s%%*",
+				i18n.t("chat.attach_clear_hint", table.concat(self.staged_tags, " ")):gsub("%%", "%%%%")
+			)
+		or ""
+	local input_bar = string.format("%%#AgyInputWinbar#%s%%*%s%%=", prompt_bar_txt:gsub("%%", "%%%%"), attach_sl)
+	local chat_bar = status.winbar(self.session, self.spinner_idx)
+
 	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
-		vim.wo[self.chat_win].winbar = status.winbar(self.session, self.spinner_idx)
+		if is_bottom then
+			vim.wo[self.chat_win].winbar = ""
+			vim.wo[self.chat_win].statusline = chat_bar
+		else
+			vim.wo[self.chat_win].statusline = ""
+			vim.wo[self.chat_win].winbar = chat_bar
+		end
 	end
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
-		local attach = #self.staged_tags > 0
-			and string.format("%%#AgyInputAttach# [%s] (gx clear)%%*", table.concat(self.staged_tags, " "))
-			or ""
-		vim.wo[self.input_win].winbar = string.format(
-			"%%#AgyInputWinbar# 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s help)%%*%s%%=",
-			km.send,
-			km.send_insert,
-			km.cancel,
-			km.switch_pane,
-			km.help,
-			attach:gsub("%%", "%%%%")
-		)
+		if is_bottom then
+			vim.wo[self.input_win].winbar = ""
+			vim.wo[self.input_win].statusline = input_bar
+		else
+			vim.wo[self.input_win].statusline = ""
+			vim.wo[self.input_win].winbar = input_bar
+		end
 	end
 end
 
@@ -1624,7 +1670,9 @@ function ChatUI:open(focus_input, layout_override)
 	if self.layout == "float" then
 		local border = (cfg.float and cfg.float.border) or "rounded"
 		local geom = M.compute_float_geometry(cfg.input_min_height)
-		cwin = vim.api.nvim_open_win(self.chat_buf, false, {
+		local is_bottom = self.status_position == "bottom"
+		local chat_chunks = status.float_title_chunks(self.session, self.spinner_idx)
+		local cwin_opts = {
 			relative = "editor",
 			row = geom.chat_row,
 			col = geom.col,
@@ -1632,13 +1680,19 @@ function ChatUI:open(focus_input, layout_override)
 			height = geom.chat_height,
 			style = "minimal",
 			border = border,
-			title = status.float_title_chunks(self.session, self.spinner_idx),
-			title_pos = "center",
 			zindex = 120,
-		})
-		vim.wo[cwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyFloatBorder,CursorLine:NONE"
+		}
+		if is_bottom then
+			cwin_opts.footer = chat_chunks
+			cwin_opts.footer_pos = "center"
+		else
+			cwin_opts.title = chat_chunks
+			cwin_opts.title_pos = "center"
+		end
+		cwin = vim.api.nvim_open_win(self.chat_buf, false, cwin_opts)
+		vim.wo[cwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyFloatBorder,FloatFooter:AgyWinbarTitle,CursorLine:NONE"
 
-		iwin = vim.api.nvim_open_win(self.input_buf, true, {
+		local iwin_opts = {
 			relative = "editor",
 			row = geom.input_row,
 			col = geom.col,
@@ -1646,11 +1700,18 @@ function ChatUI:open(focus_input, layout_override)
 			height = geom.input_height,
 			style = "minimal",
 			border = border,
-			title = { { " 󰭹 Prompt ", "AgyInputWinbar" } },
-			title_pos = "left",
 			zindex = 120,
-		})
-		vim.wo[iwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyInputFloatBorder"
+		}
+		local prompt_chunks = { { " 󰭹 Prompt ", "AgyInputWinbar" } }
+		if is_bottom then
+			iwin_opts.footer = prompt_chunks
+			iwin_opts.footer_pos = "left"
+		else
+			iwin_opts.title = prompt_chunks
+			iwin_opts.title_pos = "left"
+		end
+		iwin = vim.api.nvim_open_win(self.input_buf, true, iwin_opts)
+		vim.wo[iwin].winhighlight = "Normal:NormalFloat,FloatBorder:AgyInputFloatBorder,FloatFooter:AgyInputWinbar"
 	else
 		local width = cfg.width < 1 and math.floor(vim.o.columns * cfg.width) or math.floor(cfg.width)
 		width = math.max(38, math.min(width, math.max(38, vim.o.columns - 10)))
@@ -1750,7 +1811,42 @@ function ChatUI:toggle_layout(target)
 	if was_open then
 		self:open(true)
 	end
-	vim.notify("[AGY] Layout -> " .. next_layout, vim.log.levels.INFO)
+	vim.notify(i18n.t("notify.layout_changed", next_layout), vim.log.levels.INFO)
+end
+
+---@param target "top"|"bottom"|nil
+function ChatUI:toggle_status_position(target)
+	local next_pos = target
+	if next_pos ~= "top" and next_pos ~= "bottom" then
+		next_pos = self.status_position == "bottom" and "top" or "bottom"
+	end
+	self.status_position = next_pos
+	config.get().ui.status_position = next_pos
+	local pref_cfg = config.get().preferences
+	if pref_cfg and pref_cfg.persist then
+		prefs_mod.set("status_position", next_pos)
+	end
+	if self:is_open() then
+		self:_update_winbars()
+	end
+	vim.notify(i18n.t("notify.status_pos_changed", next_pos), vim.log.levels.INFO)
+end
+
+---@param target "en"|"zh"|nil
+function ChatUI:toggle_lang(target)
+	local next_lang = (type(target) == "string" and target ~= "") and i18n.normalize(target)
+		or (i18n.get_lang() == "zh" and "en" or "zh")
+	i18n.set_lang(next_lang)
+	local pref_cfg = config.get().preferences
+	if pref_cfg and pref_cfg.persist then
+		prefs_mod.set("lang", next_lang)
+	end
+	if self:is_open() then
+		self:flush_render()
+		self:_refresh_input_decorations()
+		self:_update_winbars()
+	end
+	vim.notify(i18n.t("notify.lang_changed", next_lang), vim.log.levels.INFO)
 end
 
 function ChatUI:close()
@@ -1828,7 +1924,7 @@ function ChatUI:submit_input()
 	end
 
 	if text == "" and #self.staged_attachments == 0 then
-		vim.notify("[AGY] Prompt is empty.", vim.log.levels.WARN)
+		vim.notify(i18n.t("notify.prompt_empty"), vim.log.levels.WARN)
 		return
 	end
 
@@ -1925,10 +2021,17 @@ function M.new(session, handlers)
 		initial_history = history_mod.load(root_cfg.history.max_items)
 	end
 	local initial_layout = root_cfg.ui.layout or "split"
+	local initial_status_pos = root_cfg.ui.status_position or "top"
 	if root_cfg.preferences and root_cfg.preferences.persist then
 		local saved_prefs = prefs_mod.load()
 		if saved_prefs.layout == "split" or saved_prefs.layout == "float" then
 			initial_layout = saved_prefs.layout
+		end
+		if saved_prefs.status_position == "top" or saved_prefs.status_position == "bottom" then
+			initial_status_pos = saved_prefs.status_position
+		end
+		if saved_prefs.lang == "en" or saved_prefs.lang == "zh" then
+			i18n.set_lang(saved_prefs.lang)
 		end
 	end
 
@@ -1941,6 +2044,7 @@ function M.new(session, handlers)
 		prev_win = nil,
 		prev_buf = nil,
 		layout = initial_layout,
+		status_position = initial_status_pos,
 		win_generation = 0,
 		win_pair_group = nil,
 		ac_popup = ac_popup_mod.new(),
@@ -2002,7 +2106,7 @@ function M.new(session, handlers)
 					snippet = snippet:sub(1, 71) .. "…"
 				end
 				local suffix = snippet ~= "" and (": " .. snippet) or ""
-				vim.notify("[AGY] Background turn finished" .. suffix, vim.log.levels.INFO)
+				vim.notify(i18n.t("notify.bg_finished") .. suffix, vim.log.levels.INFO)
 			end
 		end
 		if ui:is_open() then

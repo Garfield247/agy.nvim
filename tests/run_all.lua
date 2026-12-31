@@ -13,6 +13,7 @@ local suites = {
 	"tests/loading_spec.lua",
 	"tests/health_spec.lua",
 	"tests/ui_spec.lua",
+	"tests/i18n_spec.lua",
 	"tests/init_spec.lua",
 }
 

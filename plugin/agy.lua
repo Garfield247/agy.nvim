@@ -28,6 +28,28 @@ end, {
 	desc = "在浮窗 (float) 与侧边分屏 (split) 布局间切换",
 })
 
+cmd("AgyStatusPos", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").toggle_status_position(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = function()
+		return { "top", "bottom" }
+	end,
+	desc = "切换面板状态栏位置（top 顶部 / bottom 底部）",
+})
+
+cmd("AgyLang", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").set_lang(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = function()
+		return { "en", "zh" }
+	end,
+	desc = "切换 AGY 界面语言（en 英文 / zh 简体中文）",
+})
+
 cmd("AgyOpen", function(opts)
 	local arg = vim.trim(opts.args or "")
 	require("agy").open(arg ~= "" and arg or nil)

@@ -1,4 +1,5 @@
 -- 交互式选择器：内置居中圆角浮窗选择器（支持 1-9 直选、j/k 移动与 / 过滤）
+local i18n = require("agy.i18n")
 local loading = require("agy.ui.loading")
 local select_ui = require("agy.ui.select")
 
@@ -14,7 +15,7 @@ function M.pick_config_option(session, config_id, title, on_done)
 		and session.rpc:is_alive()
 		and session.initialized
 		and session.phase ~= "DEAD"
-	local init_loader = not ready and loading.start("Connecting AGY session...") or nil
+	local init_loader = not ready and loading.start(i18n.t("picker.connecting")) or nil
 
 	session:ensure_session(function(err)
 		if init_loader then
@@ -38,9 +39,13 @@ function M.pick_config_option(session, config_id, title, on_done)
 			end
 		end
 
+		local disp_title = i18n.t("picker." .. config_id)
+		if disp_title == ("picker." .. config_id) then
+			disp_title = title
+		end
 		local icon = config_id == "model" and "󰧑 " or (config_id == "thought_level" and "⚡ " or "󰒓 ")
 		select_ui.open(opt.options, {
-			prompt = icon .. "AGY " .. title,
+			prompt = icon .. "AGY " .. disp_title,
 			initial_index = initial_idx,
 			filterable = #opt.options > 8,
 			format_item = function(item)
@@ -53,14 +58,14 @@ function M.pick_config_option(session, config_id, title, on_done)
 				return
 			end
 			local label = tostring(choice.name or choice.value)
-			local apply_loader = loading.start(string.format("Switching %s -> %s...", title, label))
+			local apply_loader = loading.start(i18n.t("picker.switching", disp_title, label))
 			session:set_config_option(config_id, choice.value, function(set_err)
 				apply_loader:stop()
 				if set_err then
 					vim.notify("[AGY] Failed to set " .. config_id .. ": " .. tostring(set_err.message), vim.log.levels.ERROR)
 					return
 				end
-				vim.notify(string.format("[AGY] %s -> %s", title, label), vim.log.levels.INFO)
+				vim.notify(string.format("[AGY] %s -> %s", disp_title, label), vim.log.levels.INFO)
 				if on_done then
 					on_done()
 				end
@@ -75,7 +80,7 @@ end
 ---@param on_done fun(session_id: string)|nil
 function M.pick_session(session, action, on_done)
 	local mode = action or "load"
-	local list_loader = loading.start("Loading AGY sessions...")
+	local list_loader = loading.start(i18n.t("picker.loading_sessions"))
 	session:list_sessions(function(err, sessions)
 		list_loader:stop()
 		if err then
@@ -83,7 +88,7 @@ function M.pick_session(session, action, on_done)
 			return
 		end
 		if not sessions or #sessions == 0 then
-			vim.notify("[AGY] No saved CLI sessions found.", vim.log.levels.INFO)
+			vim.notify(i18n.t("picker.no_sessions"), vim.log.levels.INFO)
 			return
 		end
 
@@ -97,7 +102,7 @@ function M.pick_session(session, action, on_done)
 			return tostring(a.updatedAt or "") > tostring(b.updatedAt or "")
 		end)
 
-		local prompt = mode == "fork" and "󰘬 AGY Fork Session" or "󰋚 AGY Load Session"
+		local prompt = mode == "fork" and i18n.t("picker.fork_title") or i18n.t("picker.load_title")
 		select_ui.open(sessions, {
 			prompt = prompt,
 			filterable = true,
@@ -116,7 +121,9 @@ function M.pick_session(session, action, on_done)
 			if #title > 32 then
 				title = title:sub(1, 31) .. "…"
 			end
-			local open_loader = loading.start((mode == "fork" and "Forking session: " or "Loading session: ") .. title)
+			local open_loader = loading.start(
+				(mode == "fork" and i18n.t("picker.forking") or i18n.t("picker.loading_session")) .. title
+			)
 			local fn = mode == "fork" and session.fork_session or session.load_session
 			fn(session, choice.sessionId, choice.cwd or session.cwd, choice.title, function(open_err, sid)
 				open_loader:stop()

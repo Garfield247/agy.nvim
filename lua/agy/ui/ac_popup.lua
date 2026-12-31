@@ -1,5 +1,6 @@
 -- 输入框正上方锚定的实时模糊补全浮窗（替代受限于前缀匹配与底部空间的原生 pum）
 local highlights = require("agy.ui.highlights")
+local i18n = require("agy.i18n")
 
 local M = {}
 
@@ -134,8 +135,8 @@ function AcPopup:_render(anchor_win)
 	end
 
 	local title = self.trigger_kind == "slash"
-		and " / Commands & Skills (<Tab>/<CR> apply · <C-j>/<C-k> move · <C-e> hide) "
-		or " @ Context & Files (<Tab>/<CR> insert · <C-j>/<C-k> move · <C-e> hide) "
+		and i18n.t("ac.slash_title")
+		or i18n.t("ac.at_title")
 
 	local win_cfg = {
 		relative = "editor",

@@ -6,6 +6,8 @@ local ALLOWED_KEYS = {
 	thought_level = true,
 	mode = true,
 	layout = true,
+	status_position = true,
+	lang = true,
 }
 
 ---@return string

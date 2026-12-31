@@ -1,5 +1,6 @@
 -- 原生居中圆角浮窗选择器（彻底告别命令行 inputlist，支持 j/k、<C-j>/<C-k>、1-9 一键直选、/ 实时过滤）
 local highlights = require("agy.ui.highlights")
+local i18n = require("agy.i18n")
 
 local M = {}
 
@@ -43,8 +44,7 @@ function M.open(items, opts, on_choice)
 	local query = ""
 	local filterable = opts.filterable ~= false
 	local title_text = " " .. vim.trim((opts.prompt or "Select"):gsub(":%s*$", "")) .. " "
-	local default_hint = filterable and "<1-9> Select · <CR> Confirm · / Filter · <Esc>/q Cancel"
-		or "<1-9> Select · <CR> Confirm · <Esc>/q Cancel"
+	local default_hint = filterable and i18n.t("select.hint_filter") or i18n.t("select.hint_plain")
 
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[buf].buftype = "nofile"
@@ -100,7 +100,7 @@ function M.open(items, opts, on_choice)
 		local hls = {}
 
 		if #filtered == 0 then
-			table.insert(lines, "  (No matching items)")
+			table.insert(lines, i18n.t("select.empty"))
 			table.insert(hls, { line = 0, hl = "AgyPlaceholder" })
 		else
 			for idx, entry in ipairs(filtered) do
@@ -120,7 +120,7 @@ function M.open(items, opts, on_choice)
 		table.insert(lines, " " .. string.rep("─", math.max(10, width - 2)))
 		local hint = default_hint
 		if query ~= "" then
-			hint = string.format("Filter: %s  (r reset · <CR> confirm · <Esc> cancel)", query)
+			hint = i18n.t("select.hint_active_filter", query)
 		end
 		table.insert(lines, " " .. hint)
 
@@ -243,7 +243,7 @@ function M.open(items, opts, on_choice)
 
 	if filterable then
 		map("/", function()
-			vim.ui.input({ prompt = "Filter: ", default = query }, function(input)
+			vim.ui.input({ prompt = i18n.t("select.filter_prompt"), default = query }, function(input)
 				if input ~= nil then
 					apply_filter(input)
 				end

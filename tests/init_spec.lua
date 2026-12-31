@@ -9,6 +9,8 @@ h.run_suite("init_spec", {
 			local expected = {
 				"AgyToggle",
 				"AgyLayout",
+				"AgyStatusPos",
+				"AgyLang",
 				"AgyOpen",
 				"AgyClose",
 				"AgySend",

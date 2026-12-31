@@ -56,6 +56,8 @@
 	cmd = {
 		"AgyToggle",
 		"AgyLayout",
+		"AgyStatusPos",
+		"AgyLang",
 		"AgyOpen",
 		"AgyClose",
 		"AgySend",
@@ -115,6 +117,7 @@ require("agy").setup({
 	cmd = "agy", -- agy 可执行文件名称或绝对路径
 	args = { "acp", "--process-per-session" }, -- 启动 ACP 服务的命令行参数
 	env = nil, -- 透传给子进程的额外环境变量 table<string, string>
+	lang = "en", -- 界面语言："en" | "zh"（简体中文）
 	stderr_max_lines = 500, -- 内存中保留的 stderr 诊断日志最大行数
 	auto_checktime = true, -- fs/write_text_file 落盘后自动刷新已打开的干净 Buffer
 	usage = {
@@ -135,6 +138,7 @@ require("agy").setup({
 	},
 	ui = {
 		layout = "split", -- 面板布局："split" | "float"
+		status_position = "top", -- 状态栏位置："top"（顶部）| "bottom"（底部）
 		position = "right", -- split 布局停靠方向："right" | "left"
 		width = 0.42, -- split 宽度：< 1 表示占屏比例，>= 1 表示绝对列宽
 		float = {
@@ -228,6 +232,8 @@ require("lualine").setup({
 | :--- | :--- |
 | `:AgyToggle [float\|split]` | 切换显示/隐藏 AGY 面板（可选指定 `float` 或 `split` 布局） |
 | `:AgyLayout [float\|split]` | 在分屏与居中浮窗布局间实时切换 |
+| `:AgyStatusPos [top\|bottom]` | 切换状态栏位置（`top` 顶部 / `bottom` 底部） |
+| `:AgyLang [en\|zh]` | 实时切换界面语言（`en` 英文 / `zh` 简体中文） |
 | `:AgyOpen [float\|split]` | 打开并聚焦 AGY 输入窗口 |
 | `:AgyClose` | 关闭 AGY 面板并归还焦点至先前窗口 |
 | `:[range]AgySend [prompt]` | 采集当前 Buffer 或 Visual 选区作为上下文；附带 `[prompt]` 时直接发送 |

@@ -1,6 +1,7 @@
 -- 5h / 7w 账户配额详情居中浮窗（展示全分组进度条、重置时间与覆盖模型，支持 r 键实时强制刷新）
 local config = require("agy.config")
 local highlights = require("agy.ui.highlights")
+local i18n = require("agy.i18n")
 local usage = require("agy.usage")
 
 local M = {}
@@ -66,7 +67,7 @@ function M.open(session)
 		col = math.max(1, math.floor((vim.o.columns - width) / 2)),
 		style = "minimal",
 		border = "rounded",
-		title = " 󰄪 Antigravity Quota Usage (5h / 7w) ",
+		title = i18n.t("usage.title"),
 		title_pos = "center",
 		zindex = 210,
 	})
@@ -100,11 +101,11 @@ function M.open(session)
 		if not report then
 			push("", nil)
 			if usage.is_fetching() then
-				push("  ⠋ Fetching account quota from `agy usage --json`...", "AgyGenerating")
+				push(i18n.t("usage.fetching"), "AgyGenerating")
 			elseif last_err then
 				push("  ✗ " .. last_err, "AgyToolFailed")
 			else
-				push("  No quota snapshot yet. Press `r` to refresh.", "AgyPlaceholder")
+				push(i18n.t("usage.empty"), "AgyPlaceholder")
 			end
 			push("", nil)
 		else
@@ -115,38 +116,38 @@ function M.open(session)
 				local is_active = active_group and active_group.name == g.name
 				local prefix = is_active and " ★ " or "   "
 				push(
-					prefix .. g.name .. (is_active and " (active model group)" or ""),
+					prefix .. g.name .. (is_active and i18n.t("usage.active_group") or ""),
 					is_active and "AgyToolDone" or "AgyWinbarTitle"
 				)
 
 				for _, b in ipairs(g.buckets) do
 					local pct = math.max(0, math.min(100, math.floor((tonumber(b.remaining_fraction) or 0) * 100 + 0.5)))
-					local wlabel = b.window == "5h" and "5h Limit " or (b.window == "weekly" and "7w Limit " or (b.window .. " "))
+					local wlabel = b.window == "5h" and i18n.t("usage.limit_5h")
+						or (b.window == "weekly" and i18n.t("usage.limit_7w") or (b.window .. " "))
 					local reset = usage.format_reset_time(b.reset_time)
-					local reset_str = reset and ("  resets " .. reset) or ""
+					local reset_str = reset and (i18n.t("usage.resets") .. reset) or ""
 					push(string.format("     %s  [%s] %3d%%%s", wlabel, progress_bar(pct, 16), pct, reset_str), quota_hl(pct))
 				end
 
 				if g.description and g.description ~= "" then
 					local short_desc = g.description:gsub("^Models within this group:%s*", "")
-					push("     Models: " .. short_desc, "AgyThoughtText")
+					push(i18n.t("usage.models_prefix") .. short_desc, "AgyThoughtText")
 				end
 			end
 
 			push("", nil)
 			if last_err then
-				push("  ⚠ Refresh error: " .. last_err, "AgyToolFailed")
+				push(i18n.t("usage.refresh_err") .. last_err, "AgyToolFailed")
 			end
 		end
 
 		local status_line
 		if usage.is_fetching() then
-			status_line = "  ⠋ Refreshing in background... · q/<Esc> Close"
+			status_line = i18n.t("usage.refreshing")
 		elseif report then
-			status_line =
-				string.format("  Updated %s · r Force Refresh · q/<Esc> Close", os.date("%H:%M:%S", report.fetched_at))
+			status_line = i18n.t("usage.updated", os.date("%H:%M:%S", report.fetched_at))
 		else
-			status_line = "  r Retry · q/<Esc> Close"
+			status_line = i18n.t("usage.retry")
 		end
 		push(" " .. string.rep("─", math.max(10, width - 2)), "AgySeparator")
 		push(status_line, "AgyPlaceholder")

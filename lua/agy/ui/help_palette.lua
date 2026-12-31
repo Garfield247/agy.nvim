@@ -1,5 +1,6 @@
 -- 面板快捷键命令面板（按 ? 呼出，支持实时输入过滤、上下选择、1-9 直选并立即执行）
 local highlights = require("agy.ui.highlights")
+local i18n = require("agy.i18n")
 local mentions = require("agy.mentions")
 
 local M = {}
@@ -131,7 +132,7 @@ function M.open(items, opts)
 		height = math.min(max_list_h, #filtered),
 		style = "minimal",
 		border = "rounded",
-		title = " <CR> Run · <C-j>/<C-k> Move · <C-c>/<Esc> Close ",
+		title = i18n.t("palette.footer"),
 		title_pos = "right",
 		focusable = true,
 		zindex = 230,
@@ -149,7 +150,7 @@ function M.open(items, opts)
 		height = 1,
 		style = "minimal",
 		border = "rounded",
-		title = " 󰌌 AGY Panel Shortcuts & Actions ",
+		title = i18n.t("palette.title"),
 		title_pos = "center",
 		zindex = 231,
 	})
@@ -185,7 +186,7 @@ function M.open(items, opts)
 		if vim.trim(line) == "" then
 			vim.api.nvim_buf_set_extmark(search_buf, input_ns, 0, 0, {
 				virt_text = {
-					{ "󰍉 Type keyword or key to filter (e.g. model / 浮窗 / gm)...", "AgyPlaceholder" },
+					{ i18n.t("palette.placeholder"), "AgyPlaceholder" },
 				},
 				virt_text_pos = "overlay",
 			})
@@ -203,7 +204,7 @@ function M.open(items, opts)
 		local desc_budget = math.max(12, width - key_col_w - title_col_w - 8)
 
 		if #filtered == 0 then
-			table.insert(lines, "  (No matching shortcuts)")
+			table.insert(lines, i18n.t("palette.empty"))
 			table.insert(hl_rows, { line = 0, empty = true })
 		else
 			for i, item in ipairs(filtered) do

@@ -419,4 +419,60 @@ h.run_suite("ui_spec", {
 			config.setup({})
 		end,
 	},
+	{
+		"status_position_toggles_between_top_and_bottom_in_float_and_split",
+		function()
+			config.setup({
+				lang = "en",
+				ui = { layout = "float", status_position = "bottom", auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+			local sess = session_mod.new({ cwd = vim.uv.cwd() })
+			local ui = chat_mod.new(sess)
+
+			-- 1. 浮窗初始配置为 bottom：内容写入 footer 并清空 title
+			ui:open(false, "float")
+			local ccfg_bot = vim.api.nvim_win_get_config(ui.chat_win)
+			local icfg_bot = vim.api.nvim_win_get_config(ui.input_win)
+			h.assert_true(ccfg_bot.footer ~= nil and ccfg_bot.title == nil, "float bottom must populate chat footer and clear title")
+			h.assert_true(icfg_bot.footer ~= nil and icfg_bot.title == nil, "float bottom must populate input footer and clear title")
+
+			-- 2. 原地切换至 top：恢复 title 并清空 footer
+			ui:toggle_status_position("top")
+			h.assert_eq("top", ui.status_position)
+			local ccfg_top = vim.api.nvim_win_get_config(ui.chat_win)
+			local icfg_top = vim.api.nvim_win_get_config(ui.input_win)
+			h.assert_true(ccfg_top.title ~= nil and ccfg_top.footer == nil, "float top must populate chat title and clear footer")
+			h.assert_true(icfg_top.title ~= nil and icfg_top.footer == nil, "float top must populate input title and clear footer")
+
+			-- 3. 切换为 split 布局并来回切换 top / bottom（winbar <-> statusline 互斥）
+			ui:toggle_layout("split")
+			h.assert_true(
+				vim.wo[ui.chat_win].winbar:find("AgyWinbar", 1, true) ~= nil
+					and vim.wo[ui.chat_win].statusline:find("AgyWinbar", 1, true) == nil,
+				"split top uses winbar"
+			)
+			h.assert_true(
+				vim.wo[ui.input_win].winbar:find("AgyInputWinbar", 1, true) ~= nil
+					and vim.wo[ui.input_win].statusline:find("AgyInputWinbar", 1, true) == nil,
+				"split input top uses winbar"
+			)
+
+			ui:toggle_status_position("bottom")
+			h.assert_true(
+				vim.wo[ui.chat_win].winbar == "" and vim.wo[ui.chat_win].statusline:find("AgyWinbar", 1, true) ~= nil,
+				"split bottom uses statusline and clears winbar"
+			)
+			h.assert_true(
+				vim.wo[ui.input_win].winbar == ""
+					and vim.wo[ui.input_win].statusline:find("AgyInputWinbar", 1, true) ~= nil,
+				"split input bottom uses statusline and clears winbar"
+			)
+
+			ui:close()
+			config.setup({})
+		end,
+	},
 })

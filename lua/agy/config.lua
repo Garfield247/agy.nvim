@@ -8,6 +8,7 @@ local M = {}
 
 ---@class AgyUiConfig
 ---@field layout "split"|"float" 面板布局形式（右侧/左侧分屏 或 居中浮窗）
+---@field status_position "top"|"bottom" 面板状态栏位置（顶部或底部）
 ---@field position "right"|"left" split 布局下的停靠方向
 ---@field width number split 布局宽度（小数表示占屏比，>=1 表示绝对列宽）
 ---@field float AgyFloatConfig float 布局几何与边框配置
@@ -63,6 +64,7 @@ local M = {}
 ---@field cmd string agy 可执行文件名称或绝对路径
 ---@field args string[] 启动 ACP 服务的命令行参数
 ---@field env table<string, string>|nil 透传给子进程的环境变量
+---@field lang "en"|"zh"|string 界面语言（支持 "en" 与 "zh"）
 ---@field stderr_max_lines integer 内存中保留的 stderr 诊断日志最大行数
 ---@field auto_checktime boolean fs/write_text_file 落盘后是否自动刷新已打开干净 Buffer
 ---@field usage AgyUsageConfig
@@ -76,6 +78,7 @@ M.defaults = {
 	cmd = "agy",
 	args = { "acp", "--process-per-session" },
 	env = nil,
+	lang = "en",
 	stderr_max_lines = 500,
 	auto_checktime = true,
 	usage = {
@@ -96,6 +99,7 @@ M.defaults = {
 	},
 	ui = {
 		layout = "split",
+		status_position = "top",
 		position = "right",
 		width = 0.42,
 		float = {
@@ -150,6 +154,10 @@ local function validate(cfg)
 	assert(
 		cfg.ui.layout == "split" or cfg.ui.layout == "float",
 		"agy.config: `ui.layout` must be 'split' or 'float'"
+	)
+	assert(
+		cfg.ui.status_position == "top" or cfg.ui.status_position == "bottom",
+		"agy.config: `ui.status_position` must be 'top' or 'bottom'"
 	)
 	assert(
 		cfg.ui.position == "right" or cfg.ui.position == "left",

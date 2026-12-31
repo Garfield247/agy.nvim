@@ -56,6 +56,8 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 	cmd = {
 		"AgyToggle",
 		"AgyLayout",
+		"AgyStatusPos",
+		"AgyLang",
 		"AgyOpen",
 		"AgyClose",
 		"AgySend",
@@ -115,6 +117,7 @@ require("agy").setup({
 	cmd = "agy", -- Executable name or absolute path
 	args = { "acp", "--process-per-session" }, -- Arguments passed to `agy`
 	env = nil, -- Optional table<string, string> of extra env vars
+	lang = "en", -- UI language: "en" | "zh"
 	stderr_max_lines = 500, -- Max stderr diagnostic lines retained in memory
 	auto_checktime = true, -- Auto-reload clean open buffers after `fs/write_text_file`
 	usage = {
@@ -135,6 +138,7 @@ require("agy").setup({
 	},
 	ui = {
 		layout = "split", -- "split" | "float"
+		status_position = "top", -- "top" | "bottom"
 		position = "right", -- "right" | "left" (used in split layout)
 		width = 0.42, -- < 1: ratio of screen width; >= 1: fixed columns
 		float = {
@@ -228,6 +232,8 @@ See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:check
 | :--- | :--- |
 | `:AgyToggle [float\|split]` | Toggle the AGY panel (optionally forcing a layout) |
 | `:AgyLayout [float\|split]` | Switch dynamically between `split` and `float` layouts |
+| `:AgyStatusPos [top\|bottom]` | Switch status bar position between `top` and `bottom` |
+| `:AgyLang [en\|zh]` | Switch UI language dynamically between English and Simplified Chinese |
 | `:AgyOpen [float\|split]` | Open and focus the AGY prompt window |
 | `:AgyClose` | Close the AGY panel and restore previous window focus |
 | `:[range]AgySend [prompt]` | Attach current buffer or visual selection; submits immediately if `[prompt]` is given |
