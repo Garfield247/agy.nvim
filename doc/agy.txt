@@ -75,6 +75,7 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 4. KEYMAPS IN CHAT WINDOW                                     *agy-keymaps*
 
 `q`         Close AGY panel and restore focus to previous window
+`?`         Open searchable shortcut & action palette (press `<CR>` to execute)
 `<Tab>`     Switch focus between chat and prompt windows
 `gl`        Toggle between floating and split layouts
 `zt`        Toggle folding/expanding thinking blocks

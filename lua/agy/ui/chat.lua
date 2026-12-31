@@ -2,6 +2,7 @@
 local ac_popup_mod = require("agy.ui.ac_popup")
 local ask_question_ui = require("agy.ui.ask_question")
 local config = require("agy.config")
+local help_palette = require("agy.ui.help_palette")
 local highlights = require("agy.ui.highlights")
 local history_mod = require("agy.history")
 local mentions = require("agy.mentions")
@@ -116,7 +117,7 @@ function M.render_turns(session, opts)
 		push("", nil)
 		push("  gm Model · gM Mode · gt Thinking · gs Sessions · gf Fork · gn New", "AgyPlaceholder")
 		push("  zt Fold Thinking · gy Copy Code · K Tool Detail · gu Usage · ga Answer", "AgyPlaceholder")
-		push("  <C-g> Attach File · gx Clear Attach · gl Layout · <Tab> Switch Pane", "AgyPlaceholder")
+		push("  <C-g> Attach File · gx Clear Attach · gl Layout · <Tab> Pane · ? Shortcuts", "AgyPlaceholder")
 		return lines, marks
 	end
 
@@ -307,6 +308,9 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map(km.inspect_tool, function()
 		self:inspect_tool_under_cursor()
 	end, "查看 Tool 完整输出与 Diff")
+	map(km.help, function()
+		self:open_help_palette()
+	end, "打开面板快捷键检索浮窗")
 	map("i", function()
 		self:focus_input(true)
 	end, "跳至输入框并进入插入模式")
@@ -365,6 +369,9 @@ function ChatUI:_bind_input_keymaps(buf)
 	map("n", km.clear_attachments, function()
 		self:clear_attachments()
 	end, "清空暂存附件")
+	map("n", km.help, function()
+		self:open_help_palette()
+	end, "打开面板快捷键检索浮窗")
 
 	-- 对齐补全弹窗按键习惯（由专属 ac_popup 浮窗承接，不与外部插件及原生 pum 冲突）
 	vim.keymap.set("i", "<C-j>", function()
@@ -932,6 +939,229 @@ function ChatUI:inspect_tool_under_cursor()
 	end)
 end
 
+--- 构造当前面板所有可用快捷键与指令条目（键位展示与当前生效配置保持 100% 同步）
+---@return AgyPaletteEntry[]
+function ChatUI:build_palette_entries()
+	local km = config.get().keymaps
+	return {
+		{
+			id = "switch_model",
+			key = km.switch_model,
+			title = "Switch Model",
+			desc = "切换当前 AI 模型",
+			keywords = "model 模型 ai llm",
+			run = function()
+				self:run_action("switch_model")
+			end,
+		},
+		{
+			id = "switch_mode",
+			key = km.switch_mode,
+			title = "Switch Mode",
+			desc = "切换执行模式 (default/accept-edits/auto/plan)",
+			keywords = "mode 模式 plan auto",
+			run = function()
+				self:run_action("switch_mode")
+			end,
+		},
+		{
+			id = "switch_effort",
+			key = km.switch_effort,
+			title = "Switch Thinking Level",
+			desc = "切换思考深度 (thought_level)",
+			keywords = "thought effort thinking 思考",
+			run = function()
+				self:run_action("switch_effort")
+			end,
+		},
+		{
+			id = "sessions",
+			key = km.sessions,
+			title = "Load History Session",
+			desc = "浏览并加载历史 CLI 会话",
+			keywords = "session history 历史 会话",
+			run = function()
+				self:run_action("sessions")
+			end,
+		},
+		{
+			id = "fork",
+			key = km.fork,
+			title = "Fork Session",
+			desc = "基于当前会话分叉新会话",
+			keywords = "fork branch 分叉",
+			run = function()
+				self:run_action("fork")
+			end,
+		},
+		{
+			id = "new_session",
+			key = km.new_session,
+			title = "New Session",
+			desc = "开启全新 AGY 会话",
+			keywords = "new clear reset 新建 清空",
+			run = function()
+				self:run_action("new_session")
+			end,
+		},
+		{
+			id = "show_usage",
+			key = km.usage,
+			title = "Quota Usage (5h/7w)",
+			desc = "查看账户 5h 与 7w 配额详情",
+			keywords = "usage quota 额度 配额",
+			run = function()
+				self:run_action("show_usage")
+			end,
+		},
+		{
+			id = "toggle_layout",
+			key = km.toggle_layout,
+			title = "Toggle Float / Split",
+			desc = "切换居中浮窗与侧边分屏布局",
+			keywords = "layout float split 浮窗 分屏 样式",
+			run = function()
+				self:toggle_layout()
+			end,
+		},
+		{
+			id = "toggle_thoughts",
+			key = km.toggle_thoughts,
+			title = "Toggle Thinking Fold",
+			desc = "展开或折叠模型思考过程",
+			keywords = "fold thought 折叠 思考",
+			run = function()
+				self:toggle_thoughts()
+			end,
+		},
+		{
+			id = "attach_file",
+			key = km.attach_file,
+			title = "Attach File Context",
+			desc = "从打开 Buffer 或工作区附加文件",
+			keywords = "attach file context 附件 文件",
+			run = function()
+				self:pick_file_attachment()
+			end,
+		},
+		{
+			id = "clear_attachments",
+			key = km.clear_attachments,
+			title = "Clear Attachments",
+			desc = "清空已暂存上下文附件",
+			keywords = "clear attach 清空 附件",
+			run = function()
+				self:clear_attachments()
+			end,
+		},
+		{
+			id = "copy_code",
+			key = km.copy_code,
+			title = "Copy Code Block",
+			desc = "复制光标所在或最近代码块",
+			keywords = "copy yank code 复制 代码",
+			run = function()
+				self:copy_code_block()
+			end,
+		},
+		{
+			id = "inspect_tool",
+			key = km.inspect_tool,
+			title = "Inspect Tool Detail",
+			desc = "查看 Tool 调用完整输入输出与 Diff",
+			keywords = "tool diff detail 详情",
+			run = function()
+				self:inspect_tool_under_cursor()
+			end,
+		},
+		{
+			id = "answer_question",
+			key = km.answer_question,
+			title = "Answer Pending Question",
+			desc = "唤起挂起的 ask_question 交互浮窗",
+			keywords = "ask question 问答",
+			run = function()
+				self:open_pending_question()
+			end,
+		},
+		{
+			id = "switch_pane",
+			key = km.switch_pane,
+			title = "Switch Pane Focus",
+			desc = "在对话窗与输入窗间切换焦点",
+			keywords = "pane window focus 窗口 切换 焦点",
+			run = function()
+				self:switch_pane()
+			end,
+		},
+		{
+			id = "focus_input",
+			key = "i",
+			title = "Focus Prompt & Insert",
+			desc = "跳转至输入框并进入插入模式",
+			keywords = "input insert 输入 编辑",
+			run = function()
+				self:focus_input(true)
+			end,
+		},
+		{
+			id = "submit_input",
+			key = km.send .. "/" .. km.send_insert,
+			title = "Submit Prompt",
+			desc = "发送当前输入框内容与附件",
+			keywords = "send submit 发送 提交",
+			run = function()
+				self:submit_input()
+			end,
+		},
+		{
+			id = "cancel",
+			key = km.cancel,
+			title = "Cancel Active Turn",
+			desc = "中断当前执行轮次并释放审批弹窗",
+			keywords = "cancel stop abort 中断 停止",
+			run = function()
+				self.session:cancel()
+			end,
+		},
+		{
+			id = "restart",
+			key = ":AgyRestart",
+			title = "Restart ACP Process",
+			desc = "重启 agy acp 后台子进程并新建会话",
+			keywords = "restart reboot 重启",
+			run = function()
+				self:run_action("restart")
+			end,
+		},
+		{
+			id = "show_log",
+			key = ":AgyLog",
+			title = "View ACP Logs",
+			desc = "查看 agy acp 进程 stderr 诊断日志",
+			keywords = "log stderr debug 日志",
+			run = function()
+				self:run_action("show_log")
+			end,
+		},
+		{
+			id = "close",
+			key = km.close,
+			title = "Close Panel",
+			desc = "关闭 AGY 面板并还原原窗口焦点",
+			keywords = "close quit exit 关闭 退出",
+			run = function()
+				self:close()
+			end,
+		},
+	}
+end
+
+function ChatUI:open_help_palette()
+	local caller_win = vim.api.nvim_get_current_win()
+	help_palette.open(self:build_palette_entries(), { caller_win = caller_win })
+end
+
 function ChatUI:open_pending_question()
 	local pending = self.session.pending_ask_question
 	if not pending then
@@ -1046,12 +1276,13 @@ function ChatUI:_update_winbars()
 			local chunks = {
 				{
 					string.format(
-						" 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s layout) ",
+						" 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s layout · %s help) ",
 						km.send,
 						km.send_insert,
 						km.cancel,
 						km.switch_pane,
-						km.toggle_layout
+						km.toggle_layout,
+						km.help
 					),
 					"AgyInputWinbar",
 				},
@@ -1075,11 +1306,12 @@ function ChatUI:_update_winbars()
 			and string.format("%%#AgyInputAttach# [%s] (gx clear)%%*", table.concat(self.staged_tags, " "))
 			or ""
 		vim.wo[self.input_win].winbar = string.format(
-			"%%#AgyInputWinbar# 󰭹 Prompt (%s/%s send · %s cancel · %s pane)%%*%s%%=",
+			"%%#AgyInputWinbar# 󰭹 Prompt (%s/%s send · %s cancel · %s pane · %s help)%%*%s%%=",
 			km.send,
 			km.send_insert,
 			km.cancel,
 			km.switch_pane,
+			km.help,
 			attach:gsub("%%", "%%%%")
 		)
 	end

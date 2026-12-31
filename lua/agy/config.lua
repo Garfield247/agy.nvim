@@ -57,6 +57,7 @@ local M = {}
 ---@field copy_code string 对话窗复制光标所在/最近代码块键
 ---@field inspect_tool string 对话窗查看 Tool 调用完整输入输出与 Diff 浮窗键
 ---@field usage string 查看 5h/7w 配额详情浮窗键
+---@field help string 打开面板快捷键检索浮窗键
 
 ---@class AgyConfig
 ---@field cmd string agy 可执行文件名称或绝对路径
@@ -131,6 +132,7 @@ M.defaults = {
 		copy_code = "gy",
 		inspect_tool = "K",
 		usage = "gu",
+		help = "?",
 	},
 }
 

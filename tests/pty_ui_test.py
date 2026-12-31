@@ -207,14 +207,40 @@ require("agy.mentions").scan_workspace_async(vim.uv.cwd(), function()
 				vim.defer_fn(function()
 					results.layout_after_gl2 = ui.layout
 					results.open_after_gl2 = ui:is_open()
-					feed("q")
-					results.closed_cleanly = not ui:is_open()
-					results.focus_restored = (vim.api.nvim_get_current_win() == origin_win)
 
-					local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
-					out_f:write(vim.json.encode(results))
-					out_f:close()
-					vim.cmd("qa!")
+					-- Press ? in Normal mode to open shortcut palette, type "split" to filter, press <CR> to toggle layout
+					vim.api.nvim_input("?")
+					vim.defer_fn(function()
+						results.palette_opened = vim.api.nvim_win_get_config(0).relative == "editor"
+							and vim.fn.mode() == "i"
+						vim.api.nvim_input("layout")
+						vim.defer_fn(function()
+							vim.api.nvim_input("<CR>")
+							vim.defer_fn(function()
+								results.layout_after_palette = ui.layout
+								results.open_after_palette = ui:is_open()
+
+								-- Press ? again, filter by key "gm", press <CR> to trigger switch_model
+								vim.api.nvim_input("?")
+								vim.defer_fn(function()
+									vim.api.nvim_input("gm")
+									vim.defer_fn(function()
+										vim.api.nvim_input("<CR>")
+										vim.defer_fn(function()
+											feed("q")
+											results.closed_cleanly = not ui:is_open()
+											results.focus_restored = (vim.api.nvim_get_current_win() == origin_win)
+
+											local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
+											out_f:write(vim.json.encode(results))
+											out_f:close()
+											vim.cmd("qa!")
+										end, 80)
+									end, 80)
+								end, 80)
+							end, 80)
+						end, 80)
+					end, 80)
 				end, 60)
 			end, 60)
 		end, 150)
@@ -241,6 +267,10 @@ end)
         assert res["open_after_gl"] is True, res
         assert res["layout_after_gl2"] == "float", res
         assert res["open_after_gl2"] is True, res
+        assert res["palette_opened"] is True, res
+        assert res["layout_after_palette"] == "split", res
+        assert res["open_after_palette"] is True, res
+        assert res["slash_model_ran"] is True, res
         assert res["closed_cleanly"] is True
         assert res["focus_restored"] is True
         print("[PASS] pty_ui_test :: real_floating_modals_and_keymaps")

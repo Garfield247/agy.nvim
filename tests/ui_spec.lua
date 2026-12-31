@@ -1,6 +1,7 @@
 local h = require("helpers")
 local chat_mod = require("agy.ui.chat")
 local config = require("agy.config")
+local help_palette = require("agy.ui.help_palette")
 local highlights = require("agy.ui.highlights")
 local select_ui = require("agy.ui.select")
 local session_mod = require("agy.session")
@@ -370,6 +371,51 @@ h.run_suite("ui_spec", {
 			usage_mod.clear_cache()
 
 			ui:close()
+			config.setup({})
+		end,
+	},
+	{
+		"help_palette_filters_keys_english_chinese_and_executes_actions",
+		function()
+			config.setup({
+				ui = { layout = "float", auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+			local sess = session_mod.new({ cwd = vim.uv.cwd() })
+			local model_called = false
+			local ui = chat_mod.new(sess, {
+				switch_model = function()
+					model_called = true
+				end,
+			})
+			local entries = ui:build_palette_entries()
+			h.assert_true(#entries >= 15, "palette should expose all panel actions")
+
+			-- 1. 按键精确匹配优先
+			local by_key = help_palette.filter_items(entries, "gl")
+			h.assert_eq("toggle_layout", by_key[1].id)
+
+			-- 2. 中文描述检索
+			local by_zh = help_palette.filter_items(entries, "配额")
+			h.assert_eq("show_usage", by_zh[1].id)
+
+			-- 3. 英文模糊检索
+			local by_fuzzy = help_palette.filter_items(entries, "swmod")
+			h.assert_true(#by_fuzzy >= 1 and (by_fuzzy[1].id == "switch_model" or by_fuzzy[1].id == "switch_mode"))
+
+			-- 4. 无匹配返回空列表，不崩溃
+			h.assert_eq(0, #help_palette.filter_items(entries, "zzzz_nonexistent_xyz"))
+
+			-- 5. 执行条目动作
+			for _, item in ipairs(entries) do
+				if item.id == "switch_model" then
+					item.run()
+					break
+				end
+			end
+			h.assert_true(model_called, "palette entry run() must execute switch_model")
 			config.setup({})
 		end,
 	},
