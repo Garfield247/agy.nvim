@@ -304,7 +304,7 @@ def test_user_real_config_pty() -> None:
 local agy = require("agy")
 agy.setup({
 	lang = "zh",
-	ui = { layout = "float", status_position = "bottom", auto_warmup = false },
+	ui = { layout = "float", status_position = "bottom", startup_session = "new", auto_warmup = false },
 	usage = { auto_refresh = false },
 	history = { persist = false },
 	preferences = { persist = false },
@@ -380,4 +380,88 @@ end, 80)
     finally:
         if os.path.exists(res_path):
             os.remove(res_path)
+
+    # Verify startup_session = "pick" opens selector above panel; <Esc> preserves panel, selecting 1 starts new session
+    res_fd2, res_path2 = tempfile.mkstemp(suffix=".json")
+    os.close(res_fd2)
+    try:
+        startup_pick_lua = r"""
+local config = require("agy.config")
+config.setup({
+	lang = "zh",
+	ui = { layout = "float", startup_session = "pick", auto_warmup = false },
+	usage = { auto_refresh = false },
+	history = { persist = false },
+	preferences = { persist = false },
+})
+local picker = require("agy.ui.picker")
+local sess = require("agy.session").new({ cwd = vim.uv.cwd() })
+local picked_new = false
+sess.list_sessions = function(_, cb)
+	vim.defer_fn(function()
+		cb(nil, {
+			{ sessionId = "hist_1", cwd = vim.uv.cwd(), title = "History Thread", updatedAt = "2026-12-31T09:00:00Z" },
+		})
+	end, 20)
+end
+sess.new_session = function(_, _, cb)
+	picked_new = true
+	cb(nil, "new_123")
+end
+local ui
+ui = require("agy.ui.chat").new(sess, {
+	startup_session = function(mode, on_settled)
+		picker.startup_session(sess, mode, {
+			is_still_active = function() return ui:is_open() end,
+			on_done = function()
+				on_settled(true)
+				if ui:is_open() then ui:focus_input(false) end
+			end,
+			on_cancel = function()
+				on_settled(false)
+				if ui:is_open() then ui:focus_input(false) end
+			end,
+		})
+	end,
+})
+ui:open(true, "float")
+vim.defer_fn(function()
+	local sel_win = vim.api.nvim_get_current_win()
+	local sel_cfg = vim.api.nvim_win_get_config(sel_win)
+	local sel_lines = table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_get_current_buf(), 0, -1, false), "\n")
+	-- Cancel first with <Esc>: panel remains open and input_win focused
+	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "mx", false)
+	local cancel_open = ui:is_open()
+	local cancel_win_ok = (vim.api.nvim_get_current_win() == ui.input_win)
+	ui:close()
+
+	-- Reopen and pick 1 (+ 新建会话)
+	ui:open(true, "float")
+	vim.defer_fn(function()
+		vim.api.nvim_input("1")
+		vim.defer_fn(function()
+			local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
+			out_f:write(vim.json.encode({
+				modal_open = sel_cfg.relative == "editor",
+				has_new_opt = sel_lines:find("新建会话", 1, true) ~= nil,
+				has_hist_opt = sel_lines:find("History Thread", 1, true) ~= nil,
+				cancel_open = cancel_open,
+				cancel_win_ok = cancel_win_ok,
+				picked_new = picked_new,
+			}))
+			out_f:close()
+			vim.cmd("qa!")
+		end, 60)
+	end, 80)
+end, 80)
+"""
+        res2 = run_nvim_pty(["-u", "scripts/minimal_init.lua"], startup_pick_lua, res_path2, timeout=8.0)
+        assert res2["modal_open"] is True, res2
+        assert res2["has_new_opt"] is True and res2["has_hist_opt"] is True, res2
+        assert res2["cancel_open"] is True and res2["cancel_win_ok"] is True, res2
+        assert res2["picked_new"] is True, res2
+        print("[PASS] pty_ui_test :: startup_session_pick_modal_real_pty")
+    finally:
+        if os.path.exists(res_path2):
+            os.remove(res_path2)
     print("===> pty_ui_test: 2/2 passed")

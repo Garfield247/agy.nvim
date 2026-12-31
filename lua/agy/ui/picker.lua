@@ -76,19 +76,51 @@ end
 
 --- 打开历史会话选择器（优先置顶当前工作区会话，选中后通过 session/load 载入历史并可继续对话）
 ---@param session AgySession
----@param action "load"|"fork"|nil
+---@param opts { action?: "load"|"fork", include_new?: boolean, prompt?: string, empty_fallback_new?: boolean, is_still_active?: fun(): boolean, on_cancel?: fun() }|"load"|"fork"|nil
 ---@param on_done fun(session_id: string)|nil
-function M.pick_session(session, action, on_done)
-	local mode = action or "load"
+function M.pick_session(session, opts, on_done)
+	local o = type(opts) == "table" and opts or { action = opts or "load" }
+	local mode = o.action or "load"
 	local list_loader = loading.start(i18n.t("picker.loading_sessions"))
 	session:list_sessions(function(err, sessions)
 		list_loader:stop()
-		if err then
-			vim.notify("[AGY] Failed to list sessions: " .. tostring(err.message), vim.log.levels.ERROR)
+		if o.is_still_active and not o.is_still_active() then
+			if o.on_cancel then
+				o.on_cancel()
+			end
 			return
 		end
-		if not sessions or #sessions == 0 then
+		if err then
+			vim.notify("[AGY] Failed to list sessions: " .. tostring(err.message), vim.log.levels.ERROR)
+			if o.on_cancel then
+				o.on_cancel()
+			end
+			return
+		end
+
+		sessions = sessions or {}
+		if #sessions == 0 then
+			if o.empty_fallback_new then
+				local new_loader = loading.start(i18n.t("picker.new_session_starting"))
+				session:new_session(session.cwd, function(new_err, sid)
+					new_loader:stop()
+					if new_err then
+						vim.notify("[AGY] Failed to create session: " .. tostring(new_err.message), vim.log.levels.ERROR)
+						if o.on_cancel then
+							o.on_cancel()
+						end
+						return
+					end
+					if on_done and sid then
+						on_done(sid)
+					end
+				end)
+				return
+			end
 			vim.notify(i18n.t("picker.no_sessions"), vim.log.levels.INFO)
+			if o.on_cancel then
+				o.on_cancel()
+			end
 			return
 		end
 
@@ -102,11 +134,22 @@ function M.pick_session(session, action, on_done)
 			return tostring(a.updatedAt or "") > tostring(b.updatedAt or "")
 		end)
 
-		local prompt = mode == "fork" and i18n.t("picker.fork_title") or i18n.t("picker.load_title")
-		select_ui.open(sessions, {
+		local entries = {}
+		if o.include_new then
+			table.insert(entries, { is_new = true })
+		end
+		for _, item in ipairs(sessions) do
+			table.insert(entries, item)
+		end
+
+		local prompt = o.prompt or (mode == "fork" and i18n.t("picker.fork_title") or i18n.t("picker.load_title"))
+		select_ui.open(entries, {
 			prompt = prompt,
 			filterable = true,
 			format_item = function(item)
+				if item.is_new then
+					return i18n.t("picker.new_session_item")
+				end
 				local mark = item.cwd == cwd and "★ " or "  "
 				local title = (item.title and item.title ~= "") and item.title or item.sessionId
 				local ts = tostring(item.updatedAt or ""):sub(1, 16):gsub("T", " ")
@@ -114,7 +157,34 @@ function M.pick_session(session, action, on_done)
 				return string.format("%s%s  [%s | %s]", mark, title, folder, ts)
 			end,
 		}, function(choice)
-			if not choice or not choice.sessionId then
+			if not choice then
+				if o.on_cancel then
+					o.on_cancel()
+				end
+				return
+			end
+			if choice.is_new then
+				local new_loader = loading.start(i18n.t("picker.new_session_starting"))
+				session:new_session(session.cwd, function(new_err, sid)
+					new_loader:stop()
+					if new_err then
+						vim.notify("[AGY] Failed to create session: " .. tostring(new_err.message), vim.log.levels.ERROR)
+						if o.on_cancel then
+							o.on_cancel()
+						end
+						return
+					end
+					vim.notify(i18n.t("notify.new_session"), vim.log.levels.INFO)
+					if on_done and sid then
+						on_done(sid)
+					end
+				end)
+				return
+			end
+			if not choice.sessionId then
+				if o.on_cancel then
+					o.on_cancel()
+				end
 				return
 			end
 			local title = (choice.title and choice.title ~= "") and choice.title or choice.sessionId
@@ -129,12 +199,99 @@ function M.pick_session(session, action, on_done)
 				open_loader:stop()
 				if open_err then
 					vim.notify("[AGY] Failed to open session: " .. tostring(open_err.message), vim.log.levels.ERROR)
+					if o.on_cancel then
+						o.on_cancel()
+					end
 					return
 				end
 				if on_done and sid then
 					on_done(sid)
 				end
 			end)
+		end)
+	end)
+end
+
+--- 启动时根据配置执行会话选择（"pick"）或自动恢复当前工作区最近一次历史会话（"resume_latest"）
+---@param session AgySession
+---@param mode "pick"|"resume_latest"
+---@param hooks { is_still_active?: fun(): boolean, on_done?: fun(sid: string), on_cancel?: fun() }|nil
+function M.startup_session(session, mode, hooks)
+	hooks = hooks or {}
+	if mode ~= "resume_latest" then
+		M.pick_session(session, {
+			action = "load",
+			include_new = true,
+			prompt = i18n.t("picker.startup_title"),
+			empty_fallback_new = true,
+			is_still_active = hooks.is_still_active,
+			on_cancel = hooks.on_cancel,
+		}, hooks.on_done)
+		return
+	end
+
+	local list_loader = loading.start(i18n.t("picker.loading_sessions"))
+	session:list_sessions(function(err, sessions)
+		list_loader:stop()
+		if hooks.is_still_active and not hooks.is_still_active() then
+			if hooks.on_cancel then
+				hooks.on_cancel()
+			end
+			return
+		end
+		if err then
+			vim.notify("[AGY] Failed to list sessions: " .. tostring(err.message), vim.log.levels.ERROR)
+			if hooks.on_cancel then
+				hooks.on_cancel()
+			end
+			return
+		end
+
+		local cwd = session.cwd
+		local latest = nil
+		for _, item in ipairs(sessions or {}) do
+			if item.cwd == cwd and item.sessionId then
+				if not latest or tostring(item.updatedAt or "") > tostring(latest.updatedAt or "") then
+					latest = item
+				end
+			end
+		end
+
+		if not latest then
+			local new_loader = loading.start(i18n.t("picker.new_session_starting"))
+			session:new_session(cwd, function(new_err, sid)
+				new_loader:stop()
+				if new_err then
+					vim.notify("[AGY] Failed to create session: " .. tostring(new_err.message), vim.log.levels.ERROR)
+					if hooks.on_cancel then
+						hooks.on_cancel()
+					end
+					return
+				end
+				if hooks.on_done and sid then
+					hooks.on_done(sid)
+				end
+			end)
+			return
+		end
+
+		local title = (latest.title and latest.title ~= "") and latest.title or latest.sessionId
+		if #title > 32 then
+			title = title:sub(1, 31) .. "…"
+		end
+		local resume_loader = loading.start(i18n.t("picker.resuming_latest") .. title)
+		session:load_session(latest.sessionId, latest.cwd or cwd, latest.title, function(load_err, sid)
+			resume_loader:stop()
+			if load_err then
+				vim.notify("[AGY] Failed to resume session: " .. tostring(load_err.message), vim.log.levels.ERROR)
+				if hooks.on_cancel then
+					hooks.on_cancel()
+				end
+				return
+			end
+			if hooks.on_done and sid then
+				hooks.on_done(sid)
+			end
 		end)
 	end)
 end

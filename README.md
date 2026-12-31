@@ -151,6 +151,7 @@ require("agy").setup({
 		show_thoughts = true, -- Render model reasoning blocks
 		collapse_thoughts = false, -- Start with reasoning blocks collapsed (toggle with `zt`)
 		auto_warmup = true, -- Silently warm up session & model list when opening panel
+		startup_session = "new", -- First-open strategy: "new" | "pick" (New or History selector) | "resume_latest"
 		notify_on_background_done = true, -- Notify when a turn finishes while panel is closed
 		submit_on_enter_insert = false, -- Submit on `<CR>` in Insert mode (otherwise `<C-s>` or Normal `<CR>`)
 		flush_interval_ms = 16, -- Streaming render throttle interval (ms)

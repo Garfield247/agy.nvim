@@ -17,6 +17,7 @@ local M = {}
 ---@field show_thoughts boolean 是否展示模型思考过程
 ---@field collapse_thoughts boolean 是否默认折叠模型思考过程（可通过 zt 随时切换）
 ---@field auto_warmup boolean 打开面板时是否后台静默预热会话与模型列表
+---@field startup_session "new"|"pick"|"resume_latest" 初次打开面板时的会话初始化策略（new 自动新建 / pick 弹窗选择新建或历史 / resume_latest 自动恢复当前目录最近历史）
 ---@field notify_on_background_done boolean 面板关闭且后台任务结束时是否弹出完成通知
 ---@field submit_on_enter_insert boolean Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 ---@field flush_interval_ms integer 流式渲染节流间隔（毫秒）
@@ -113,6 +114,7 @@ M.defaults = {
 		show_thoughts = true,
 		collapse_thoughts = false,
 		auto_warmup = true,
+		startup_session = "new",
 		notify_on_background_done = true,
 		submit_on_enter_insert = false,
 		flush_interval_ms = 16,
@@ -184,6 +186,11 @@ local function validate(cfg)
 	assert(
 		auto_close == false or auto_close == true or auto_close == "quit" or auto_close == "enew",
 		"agy.config: `ui.close_if_last_window` must be false, true, 'quit', or 'enew'"
+	)
+	local startup = cfg.ui.startup_session
+	assert(
+		startup == "new" or startup == "pick" or startup == "resume_latest",
+		"agy.config: `ui.startup_session` must be 'new', 'pick', or 'resume_latest'"
 	)
 	assert(
 		type(cfg.usage.ttl_sec) == "number" and cfg.usage.ttl_sec >= 0,

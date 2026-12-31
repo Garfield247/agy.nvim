@@ -107,7 +107,9 @@ function M.open(items, opts, on_choice)
 				local key_hint = idx <= 9 and string.format("[%d]", idx) or "   "
 				local row = string.format(" %s %s", key_hint, entry.text)
 				table.insert(lines, row)
-				local is_active = entry.text:find("●", 1, true) ~= nil or entry.text:find("★", 1, true) ~= nil
+				local is_active = entry.text:find("●", 1, true) ~= nil
+					or entry.text:find("★", 1, true) ~= nil
+					or entry.text:find("✦", 1, true) ~= nil
 				table.insert(hls, {
 					line = idx - 1,
 					key_end = 4,

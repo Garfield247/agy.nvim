@@ -151,6 +151,7 @@ require("agy").setup({
 		show_thoughts = true, -- 是否展示模型思考过程
 		collapse_thoughts = false, -- 是否默认折叠思考过程（可通过 zt 随时切换）
 		auto_warmup = true, -- 打开面板时后台静默预热会话与模型列表
+		startup_session = "new", -- 首次打开面板会话策略："new"（直接新建）| "pick"（弹窗选择新建或历史）| "resume_latest"（自动续接最近历史）
 		notify_on_background_done = true, -- 面板关闭且后台轮次完成时弹出通知
 		submit_on_enter_insert = false, -- Insert 模式下按 <CR> 是否直接发送（false 时按 <C-s> 或 Normal <CR> 发送）
 		flush_interval_ms = 16, -- 流式渲染节流间隔（毫秒）

@@ -64,6 +64,31 @@ local function ensure_runtime()
 				ui:open(true)
 			end)
 		end,
+		startup_session = function(mode, on_settled)
+			picker.startup_session(sess, mode, {
+				is_still_active = function()
+					return ui:is_open()
+				end,
+				on_done = function()
+					if on_settled then
+						on_settled(true)
+					end
+					if ui:is_open() then
+						ui:flush_render()
+						ui:_update_winbars()
+						ui:focus_input(false)
+					end
+				end,
+				on_cancel = function()
+					if on_settled then
+						on_settled(false)
+					end
+					if ui:is_open() then
+						ui:focus_input(false)
+					end
+				end,
+			})
+		end,
 		fork = function()
 			local loader = loading.start("Forking AGY session...")
 			sess:fork_session(nil, nil, function(err)
@@ -191,7 +216,7 @@ function M.send(opts)
 	local _, ui = ensure_runtime()
 
 	if opts.text and vim.trim(opts.text) ~= "" then
-		ui:open(false)
+		ui:open(false, nil, { skip_startup_prompt = true })
 		local blocks, display_text = context.build_prompt(opts.text, { block }, { tag })
 		ui.session:prompt(blocks, display_text)
 	else
@@ -215,7 +240,7 @@ function M.send_diagnostics(opts)
 	local _, ui = ensure_runtime()
 	local prompt_text = (opts.text and vim.trim(opts.text) ~= "") and opts.text or "Please diagnose and fix these issues."
 	local final_blocks, display_text = context.build_prompt(prompt_text, blocks, { tag_or_err })
-	ui:open(false)
+	ui:open(false, nil, { skip_startup_prompt = true })
 	ui.session:prompt(final_blocks, display_text)
 end
 

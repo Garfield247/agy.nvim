@@ -1189,7 +1189,7 @@ function ChatUI:open_pending_question()
 	ask_question_ui.prompt(pending, function(prompt_text, display_text)
 		if prompt_text and prompt_text ~= "" then
 			self.session:_clear_pending_ask()
-			self:open(false)
+			self:open(false, nil, { skip_startup_prompt = true })
 			self.session:prompt(prompt_text, display_text)
 		end
 	end)
@@ -1638,7 +1638,8 @@ end
 
 ---@param focus_input boolean|nil
 ---@param layout_override "split"|"float"|nil
-function ChatUI:open(focus_input, layout_override)
+---@param open_opts { skip_startup_prompt?: boolean }|nil
+function ChatUI:open(focus_input, layout_override, open_opts)
 	if layout_override == "split" or layout_override == "float" then
 		if self:is_open() and self.layout ~= layout_override then
 			self:close()
@@ -1781,7 +1782,23 @@ function ChatUI:open(focus_input, layout_override)
 	-- 后台静默预热工作区文件索引、会话与 5h/7w 配额：面板立即可见，Winbar 信息自动就绪
 	mentions.scan_workspace_async(self.session.cwd)
 	local root_cfg = config.get()
-	if cfg.auto_warmup then
+	local skip_startup = type(open_opts) == "table" and open_opts.skip_startup_prompt
+	local startup_mode = cfg.startup_session or "new"
+	local is_virgin_idle = self.session.phase == "IDLE" and not self.session.session_id
+
+	if
+		is_virgin_idle
+		and not skip_startup
+		and (startup_mode == "pick" or startup_mode == "resume_latest")
+		and self.handlers.startup_session
+	then
+		if not self.startup_prompt_active then
+			self.startup_prompt_active = true
+			self.handlers.startup_session(startup_mode, function()
+				self.startup_prompt_active = false
+			end)
+		end
+	elseif cfg.auto_warmup then
 		if self.session.phase == "IDLE" and not self.session.session_id then
 			self.session:ensure_session(function() end)
 		end
@@ -1811,7 +1828,7 @@ function ChatUI:toggle_layout(target)
 		prefs_mod.set("layout", next_layout)
 	end
 	if was_open then
-		self:open(true)
+		self:open(true, nil, { skip_startup_prompt = true })
 	end
 	vim.notify(i18n.t("notify.layout_changed", next_layout), vim.log.levels.INFO)
 end
@@ -2004,9 +2021,10 @@ function ChatUI:toggle()
 end
 
 ---@param insert_mode boolean|nil
-function ChatUI:focus_input(insert_mode)
+---@param open_opts { skip_startup_prompt?: boolean }|nil
+function ChatUI:focus_input(insert_mode, open_opts)
 	if not self:is_open() then
-		self:open(true)
+		self:open(true, nil, open_opts)
 	elseif self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
 		vim.api.nvim_set_current_win(self.input_win)
 	end
@@ -2026,10 +2044,10 @@ function ChatUI:attach_context(blocks, tags, send_immediately)
 		table.insert(self.staged_tags, t)
 	end
 	if send_immediately then
-		self:open(false)
+		self:open(false, nil, { skip_startup_prompt = true })
 		self:submit_input()
 	else
-		self:focus_input(true)
+		self:focus_input(true, { skip_startup_prompt = true })
 		self:_update_winbars()
 	end
 end
@@ -2179,6 +2197,7 @@ function M.new(session, handlers)
 		prompt_history = initial_history,
 		history_cursor = 0,
 		draft_backup = "",
+		startup_prompt_active = false,
 		handlers = handlers or {},
 	}, ChatUI)
 
@@ -2200,7 +2219,7 @@ function M.new(session, handlers)
 			ask_question_ui.prompt(payload, function(prompt_text, display_text)
 				if prompt_text and prompt_text ~= "" then
 					session:_clear_pending_ask()
-					ui:open(false)
+					ui:open(false, nil, { skip_startup_prompt = true })
 					session:prompt(prompt_text, display_text)
 				end
 			end)

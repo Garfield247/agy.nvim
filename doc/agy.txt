@@ -69,6 +69,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
             input_min_height = 3,
             input_max_height = 10,
             show_thoughts = true,
+            auto_warmup = true,
+            startup_session = "new", -- "new" | "pick" | "resume_latest"
             notify_on_background_done = true,
             flush_interval_ms = 16,
             close_if_last_window = false, -- false | true/"quit" | "enew"

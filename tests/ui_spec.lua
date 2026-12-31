@@ -560,4 +560,115 @@ h.run_suite("ui_spec", {
 			config.setup({})
 		end,
 	},
+	{
+		"startup_session_pick_and_resume_latest_flows",
+		function()
+			local bad_ok = pcall(config.setup, { ui = { startup_session = "invalid_mode" } })
+			h.assert_true(not bad_ok, "invalid startup_session must fail validation")
+
+			local picker = require("agy.ui.picker")
+			config.setup({
+				lang = "zh",
+				ui = { layout = "float", startup_session = "pick", auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+
+			local cwd = vim.uv.cwd()
+			local sess = session_mod.new({ cwd = cwd })
+			local orig_select = vim.ui.select
+			local created_count = 0
+			local loaded_id = nil
+			local captured_items = nil
+			local captured_opts = nil
+
+			sess.list_sessions = function(_, cb)
+				cb(nil, {
+					{ sessionId = "other_newer", cwd = "/tmp/other", title = "Other", updatedAt = "2026-12-31T10:00:00Z" },
+					{ sessionId = "cwd_older", cwd = cwd, title = "Old CWD", updatedAt = "2026-12-30T10:00:00Z" },
+					{ sessionId = "cwd_newer", cwd = cwd, title = "Latest CWD", updatedAt = "2026-12-31T08:00:00Z" },
+				})
+			end
+			sess.new_session = function(_, _, cb)
+				created_count = created_count + 1
+				cb(nil, "new_sid_" .. tostring(created_count))
+			end
+			sess.load_session = function(_, sid, _, _, cb)
+				loaded_id = sid
+				cb(nil, sid)
+			end
+
+			-- 1. pick 模式：第 1 项为 "+ 新建会话"，后续优先置顶当前 cwd 最新历史会话
+			vim.ui.select = function(items, opts, on_choice)
+				captured_items = items
+				captured_opts = opts
+				on_choice(items[1])
+			end
+			local done_sid = nil
+			picker.startup_session(sess, "pick", {
+				on_done = function(sid)
+					done_sid = sid
+				end,
+			})
+			h.assert_eq(4, #captured_items)
+			h.assert_contains("新建会话", captured_opts.format_item(captured_items[1]))
+			h.assert_eq("cwd_newer", captured_items[2].sessionId)
+			h.assert_eq("cwd_older", captured_items[3].sessionId)
+			h.assert_eq(1, created_count)
+			h.assert_eq("new_sid_1", done_sid)
+
+			-- 2. pick 模式选第 2 项历史会话：调用 load_session
+			vim.ui.select = function(items, _, on_choice)
+				on_choice(items[2])
+			end
+			picker.startup_session(sess, "pick", {})
+			h.assert_eq("cwd_newer", loaded_id)
+
+			-- 3. pick 模式无历史会话时直接新建，不空报提示
+			sess.list_sessions = function(_, cb)
+				cb(nil, {})
+			end
+			picker.startup_session(sess, "pick", {})
+			h.assert_eq(2, created_count)
+
+			-- 4. resume_latest 模式：恢复当前 cwd 最新一条；无匹配则新建
+			loaded_id = nil
+			sess.list_sessions = function(_, cb)
+				cb(nil, {
+					{ sessionId = "other_newer", cwd = "/tmp/other", updatedAt = "2026-12-31T10:00:00Z" },
+					{ sessionId = "cwd_older", cwd = cwd, updatedAt = "2026-12-30T10:00:00Z" },
+					{ sessionId = "cwd_newer", cwd = cwd, updatedAt = "2026-12-31T08:00:00Z" },
+				})
+			end
+			picker.startup_session(sess, "resume_latest", {})
+			h.assert_eq("cwd_newer", loaded_id)
+
+			sess.list_sessions = function(_, cb)
+				cb(nil, { { sessionId = "other_only", cwd = "/tmp/other", updatedAt = "2026-12-31T10:00:00Z" } })
+			end
+			picker.startup_session(sess, "resume_latest", {})
+			h.assert_eq(3, created_count)
+
+			-- 5. ChatUI:open 联动：仅初次交互打开触发 startup_session；skip_startup_prompt 不触发
+			local hook_calls = 0
+			local ui = chat_mod.new(sess, {
+				startup_session = function(_, on_settled)
+					hook_calls = hook_calls + 1
+					on_settled(false)
+				end,
+			})
+			ui:open(false, "float", { skip_startup_prompt = true })
+			h.assert_eq(0, hook_calls)
+			ui:close()
+
+			ui:open(true, "float")
+			h.assert_eq(1, hook_calls)
+			h.assert_true(not ui.startup_prompt_active, "settled callback must reset startup_prompt_active")
+			ui:close()
+
+			vim.ui.select = orig_select
+			config.setup({})
+		end,
+	},
 })
