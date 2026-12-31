@@ -36,6 +36,8 @@ local TOOL_STYLE = {
 ---@field prev_win integer|nil
 ---@field prev_buf integer|nil
 ---@field layout "split"|"float"
+---@field win_generation integer
+---@field win_pair_group string|nil
 ---@field ac_popup AgyAcPopup
 ---@field ac_suppressed_col integer|nil 用户按 <C-e> 主动收起后暂不重新弹出直到光标移出当前 token
 ---@field flush_timer uv_timer_t|nil
@@ -1442,16 +1444,20 @@ function ChatUI:open(focus_input, layout_override)
 
 	self.chat_win = cwin
 	self.input_win = iwin
+	self.win_generation = (self.win_generation or 0) + 1
+	local expected_gen = self.win_generation
+	local group_name = "AgyWinPair_" .. tostring(cwin)
+	self.win_pair_group = group_name
 
 	-- 任一伴生窗口被用户直接 :q / Q 关闭时，自动同步清理另一窗口防止半残布局
-	local win_group = vim.api.nvim_create_augroup("AgyWinPair_" .. tostring(cwin), { clear = true })
+	local win_group = vim.api.nvim_create_augroup(group_name, { clear = true })
 	vim.api.nvim_create_autocmd("WinClosed", {
 		group = win_group,
 		pattern = { tostring(cwin), tostring(iwin) },
 		once = true,
 		callback = function()
 			vim.schedule(function()
-				if self.closing then
+				if self.closing or self.win_generation ~= expected_gen then
 					return
 				end
 				self:close()
@@ -1520,6 +1526,11 @@ function ChatUI:close()
 		return
 	end
 	self.closing = true
+	self.win_generation = (self.win_generation or 0) + 1
+	if self.win_pair_group then
+		pcall(vim.api.nvim_del_augroup_by_name, self.win_pair_group)
+		self.win_pair_group = nil
+	end
 	self.ac_popup:close()
 	if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
 		pcall(vim.api.nvim_win_close, self.input_win, true)
@@ -1698,6 +1709,8 @@ function M.new(session, handlers)
 		prev_win = nil,
 		prev_buf = nil,
 		layout = initial_layout,
+		win_generation = 0,
+		win_pair_group = nil,
 		ac_popup = ac_popup_mod.new(),
 		ac_suppressed_col = nil,
 		flush_timer = nil,

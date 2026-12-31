@@ -180,10 +180,16 @@ h.run_suite("ui_spec", {
 			h.assert_eq(6, i_cfg2.height)
 			h.assert_eq(c_cfg2.row + c_cfg2.height + 2, i_cfg2.row)
 
-			-- 实时切换至分屏再切回浮窗
+			-- 实时切换至分屏再切回浮窗（必须排空 vim.schedule 后仍保持开启，防止旧 WinClosed 误关新窗口）
 			ui:toggle_layout("split")
+			vim.wait(60)
+			h.assert_true(ui:is_open(), "split layout must stay open after toggle_layout")
+			h.assert_true(vim.api.nvim_win_is_valid(ui.chat_win) and vim.api.nvim_win_is_valid(ui.input_win))
 			h.assert_eq("", vim.api.nvim_win_get_config(ui.chat_win).relative)
 			ui:toggle_layout("float")
+			vim.wait(60)
+			h.assert_true(ui:is_open(), "float layout must stay open after toggle_layout")
+			h.assert_true(vim.api.nvim_win_is_valid(ui.chat_win) and vim.api.nvim_win_is_valid(ui.input_win))
 			h.assert_eq("editor", vim.api.nvim_win_get_config(ui.chat_win).relative)
 
 			-- 关掉浮窗后后台收到 prompt_done 应弹出通知

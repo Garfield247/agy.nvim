@@ -200,17 +200,23 @@ require("agy.mentions").scan_workspace_async(vim.uv.cwd(), function()
 		vim.defer_fn(function()
 			results.input_after_accept = vim.api.nvim_buf_get_lines(ui.input_buf, 0, 1, false)[1]
 			feed("gl")
-			results.layout_after_gl = ui.layout
-			feed("gl")
-			results.layout_after_gl2 = ui.layout
-			feed("q")
-			results.closed_cleanly = not ui:is_open()
-			results.focus_restored = (vim.api.nvim_get_current_win() == origin_win)
+			vim.defer_fn(function()
+				results.layout_after_gl = ui.layout
+				results.open_after_gl = ui:is_open()
+				feed("gl")
+				vim.defer_fn(function()
+					results.layout_after_gl2 = ui.layout
+					results.open_after_gl2 = ui:is_open()
+					feed("q")
+					results.closed_cleanly = not ui:is_open()
+					results.focus_restored = (vim.api.nvim_get_current_win() == origin_win)
 
-			local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
-			out_f:write(vim.json.encode(results))
-			out_f:close()
-			vim.cmd("qa!")
+					local out_f = assert(io.open(vim.env.AGY_PTY_RESULT, "wb"))
+					out_f:write(vim.json.encode(results))
+					out_f:close()
+					vim.cmd("qa!")
+				end, 60)
+			end, 60)
 		end, 150)
 	end, 200)
 end)
@@ -232,7 +238,9 @@ end)
         assert res["ac_popup_opened_on_typing"] is True, res
         assert "lua/agy/ui/chat.lua" in res["input_after_accept"], res
         assert res["layout_after_gl"] == "split", res
+        assert res["open_after_gl"] is True, res
         assert res["layout_after_gl2"] == "float", res
+        assert res["open_after_gl2"] is True, res
         assert res["closed_cleanly"] is True
         assert res["focus_restored"] is True
         print("[PASS] pty_ui_test :: real_floating_modals_and_keymaps")
