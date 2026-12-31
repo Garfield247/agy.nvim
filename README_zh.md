@@ -13,7 +13,25 @@
 
 [English](README.md) | **简体中文**
 
+<br />
+<br />
+
+<img src="doc/assets/demo.gif" alt="agy.nvim 1080P 实机演示动图" width="100%" />
+
 </div>
+
+<details>
+<summary>📸 更多 1080P 实机截图（居中浮窗、分屏布局、<code>@</code>/<code>/</code> 补全、启动会话选择、<code>?</code> 快捷键面板、配额监控）</summary>
+
+| 居中双浮窗对话、计划与工具流 | 侧边分屏布局与即时通知 |
+| :---: | :---: |
+| ![居中双浮窗](doc/assets/float-chat.png) | ![侧边分屏](doc/assets/split-layout.png) |
+| **`@` / `/` 原生浮窗模糊补全** | **启动会话选择（新建 / 历史恢复）** |
+| ![补全浮窗](doc/assets/ac-popup.png) | ![启动会话选择](doc/assets/startup-pick.png) |
+| **`?` 面板快捷键检索浮窗** | **5h / 7w 账号额度详情 (`gu`)** |
+| ![快捷键面板](doc/assets/help-palette.png) | ![配额详情](doc/assets/usage-modal.png) |
+
+</details>
 
 ---
 

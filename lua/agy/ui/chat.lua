@@ -1372,6 +1372,8 @@ function ChatUI:_update_winbars()
 
 	if self.layout == "float" then
 		if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
+			vim.wo[self.chat_win].winbar = ""
+			vim.wo[self.chat_win].statusline = ""
 			local status_chunks = status.float_title_chunks(self.session, self.spinner_idx)
 			pcall(
 				vim.api.nvim_win_set_config,
@@ -1390,6 +1392,8 @@ function ChatUI:_update_winbars()
 			)
 		end
 		if self.input_win and vim.api.nvim_win_is_valid(self.input_win) then
+			vim.wo[self.input_win].winbar = ""
+			vim.wo[self.input_win].statusline = ""
 			local attach = #self.staged_tags > 0
 					and i18n.t("chat.attach_clear_hint", table.concat(self.staged_tags, " "))
 				or ""

@@ -13,7 +13,25 @@ Built on the open [Agent Client Protocol (ACP)](https://antigravity.google/docs/
 
 **English** | [简体中文](README_zh.md)
 
+<br />
+<br />
+
+<img src="doc/assets/demo.gif" alt="agy.nvim 1080P live demo" width="100%" />
+
 </div>
+
+<details>
+<summary>📸 More 1080P Screenshots (Floating UI, Split Layout, <code>@</code>/<code>/</code> Completion, Startup Picker, <code>?</code> Palette, Quota)</summary>
+
+| Floating Dual-Pane & Plan/Tools | Side Split & Notifications |
+| :---: | :---: |
+| ![Floating Dual-Pane Chat](doc/assets/float-chat.png) | ![Split Layout](doc/assets/split-layout.png) |
+| **`@` / `/` Anchored Completion** | **Startup Session Picker (`New` / `History`)** |
+| ![Autocomplete Popup](doc/assets/ac-popup.png) | ![Startup Session Picker](doc/assets/startup-pick.png) |
+| **`?` Searchable Shortcut Palette** | **5h / 7w Quota Usage Modal (`gu`)** |
+| ![Shortcut Palette](doc/assets/help-palette.png) | ![Quota Usage Modal](doc/assets/usage-modal.png) |
+
+</details>
 
 ---
 
