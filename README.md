@@ -247,6 +247,8 @@ See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:check
 | `:AgyMode` | Switch execution mode (`default` / `accept-edits` / `auto` / `plan`) |
 | `:AgyEffort` | Switch thinking effort level (`thought_level`) |
 | `:AgyUsage` | Open the 5h / 7w account quota floating modal |
+| `:AgyDiff` | Open native side-by-side diff review for tool file changes |
+| `:AgyExport [path]` | Export current chat session as Markdown |
 | `:AgyRestart` | Restart the `agy acp` background process and start a fresh session |
 | `:AgyCancel` | Cancel the active turn and any pending permission dialogs |
 | `:AgyLog` | Open a scratch split showing `agy acp` `stderr` logs |
@@ -265,7 +267,11 @@ See `:help agy` inside Neovim for built-in Vimdoc documentation, and run `:check
 | `gl` | Normal | Toggle split / floating layout |
 | `zt` | Normal | Fold / unfold thinking blocks |
 | `gy` | Normal (Chat) | Copy fenced code block under cursor (or nearest block) |
+| `gp` | Normal (Chat) | Apply fenced code block to previous editable buffer |
 | `K` | Normal (Chat) | Inspect tool call input/output/diff details |
+| `gd` | Normal (Chat) | Jump to file path or tool location under cursor |
+| `gD` | Normal (Chat) | Open native side-by-side diff tab for tool edits (`q` closes) |
+| `gr` | Normal (Chat) | Load last user prompt into input window to edit & resend |
 | `gu` | Normal | Open 5h / 7w quota usage modal (`r` to force refresh) |
 | `ga` | Normal | Reopen pending `ask_question` modal |
 | `<C-g>` | Normal / Insert | Attach a workspace file or open buffer as context |
@@ -283,11 +289,14 @@ Type `@` or `/` in the prompt window to trigger live fuzzy completion:
 - **Context Mentions (`@`)**:
   - `@buffer` — Embed the previously active source buffer (including unsaved changes)
   - `@diagnostics` — Embed LSP diagnostics from the previously active buffer
+  - `@git` / `@diff` / `@staged` — Embed workspace git status & recent commits, unstaged diff, or staged diff
+  - `@quickfix` — Embed current Neovim quickfix list items
   - `@path/to/file` / `@path/to/file#L10-L20` — Embed a file or specific line range (uses in-memory buffer if open)
   - `@dir/` — Reference a workspace directory
   - `@rules:<name>` — Embed project or global rules (`AGENTS.md`, `.agents/rules/*.md`, `~/.gemini/config/rules/*.md`)
 - **Slash Commands (`/`)**:
-  - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/usage`, `/restart`, `/cancel`, `/log`
+  - **Local shortcuts**: `/new`, `/clear`, `/fork`, `/sessions`, `/model`, `/mode`, `/effort`, `/usage`, `/export`, `/restart`, `/cancel`, `/log`
+  - **Custom Prompt Templates (`prompts`)**: Built-in `/review`, `/tests`, `/explain` (auto-attaches `@buffer` if no `@` mention is given) + customizable entries in `setup({ prompts = ... })`
   - **Server commands & skills**: Dynamically populated from `agy acp` (`available_commands_update`)
 
 ### Preferences, Quota & Diagnostics

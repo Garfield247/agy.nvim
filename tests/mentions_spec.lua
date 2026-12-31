@@ -257,4 +257,56 @@ h.run_suite("mentions_spec", {
 			vim.fn.delete(dir, "rf")
 		end,
 	},
+	{
+		"git_diff_quickfix_mentions_and_slash_prompt_templates",
+		function()
+			local git_dir = vim.fn.tempname()
+			vim.fn.mkdir(git_dir, "p")
+			local r1 = vim.system({ "git", "-C", git_dir, "init" }):wait()
+			h.assert_eq(0, r1.code)
+			vim.system({ "git", "-C", git_dir, "config", "user.email", "test@example.com" }):wait()
+			vim.system({ "git", "-C", git_dir, "config", "user.name", "Tester" }):wait()
+
+			local fpath = git_dir .. "/app.lua"
+			local f = assert(io.open(fpath, "wb"))
+			f:write("return 1\n")
+			f:close()
+			vim.system({ "git", "-C", git_dir, "add", "app.lua" }):wait()
+			vim.system({ "git", "-C", git_dir, "commit", "-m", "init" }):wait()
+
+			-- 制造未暂存 diff 与 Quickfix 条目
+			local f_mod = assert(io.open(fpath, "wb"))
+			f_mod:write("return 42\n")
+			f_mod:close()
+			vim.fn.setqflist({ { filename = fpath, lnum = 1, col = 8, type = "E", text = "qf sample error" } })
+
+			local blocks, tags = mentions.resolve_mentions("@git @diff @quickfix", { cwd = git_dir })
+			h.assert_eq(3, #blocks)
+			h.assert_eq("@git", tags[1])
+			h.assert_contains("Git Status", blocks[1].text)
+			h.assert_contains("return 42", blocks[2].text)
+			h.assert_contains("qf sample error", blocks[3].text)
+
+			-- 补全包含 @git/@diff/@quickfix 与自定义斜杠模板 /review
+			local at_items = mentions.complete_at("@gi", git_dir)
+			local saw_git = false
+			for _, it in ipairs(at_items) do
+				if it.abbr == "@git" then
+					saw_git = true
+				end
+			end
+			h.assert_true(saw_git, "complete_at must surface @git")
+
+			local slash_items = mentions.complete_slash("/rev", {}, config.get().prompts)
+			h.assert_true(#slash_items >= 1 and slash_items[1].abbr == "/review")
+			h.assert_eq("[tpl]", slash_items[1].kind)
+
+			local matched = mentions.match_prompt_template("/review focus on memory", config.get().prompts)
+			h.assert_true(matched ~= nil and matched.name == "review")
+			h.assert_eq("focus on memory", matched.trailing)
+
+			vim.fn.setqflist({})
+			vim.fn.delete(git_dir, "rf")
+		end,
+	},
 })

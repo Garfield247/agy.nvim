@@ -117,6 +117,19 @@ cmd("AgyUsage", function()
 	require("agy").show_usage()
 end, { desc = "查看 AGY 5h / 7w 账号配额详情" })
 
+cmd("AgyDiff", function()
+	require("agy").diff()
+end, { desc = "打开当前会话文件改动的原生并排 Diff 审阅" })
+
+cmd("AgyExport", function(opts)
+	local arg = vim.trim(opts.args or "")
+	require("agy").export(arg ~= "" and arg or nil)
+end, {
+	nargs = "?",
+	complete = "file",
+	desc = "导出当前 AGY 对话为 Markdown 文档（可选输出路径）",
+})
+
 cmd("AgyRestart", function()
 	require("agy").restart()
 end, { desc = "重启 agy acp 后台子进程并新建会话" })

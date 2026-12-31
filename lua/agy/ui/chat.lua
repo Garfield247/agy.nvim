@@ -8,6 +8,7 @@ local history_mod = require("agy.history")
 local i18n = require("agy.i18n")
 local mentions = require("agy.mentions")
 local prefs_mod = require("agy.prefs")
+local review = require("agy.ui.review")
 local select_ui = require("agy.ui.select")
 local status = require("agy.ui.status")
 local usage_mod = require("agy.usage")
@@ -306,6 +307,18 @@ function ChatUI:_bind_chat_keymaps(buf)
 	map(km.inspect_tool, function()
 		self:inspect_tool_under_cursor()
 	end, "查看 Tool 完整输出与 Diff")
+	map(km.jump_file, function()
+		self:jump_to_target()
+	end, "跳转到光标处文件或工具位置")
+	map(km.diff_preview, function()
+		self:open_diff_preview()
+	end, "打开本轮改动的原生并排 Diff")
+	map(km.apply_code, function()
+		self:apply_code_block()
+	end, "将代码块写回上次编辑源码窗口")
+	map(km.edit_last_prompt, function()
+		self:edit_last_prompt()
+	end, "将上一条提问还原到输入框编辑重发")
 	map(km.help, function()
 		self:open_help_palette()
 	end, "打开面板快捷键检索浮窗")
@@ -523,7 +536,7 @@ function ChatUI:_update_ac_popup()
 			return
 		end
 		self.ac_suppressed_col = nil
-		local items = mentions.complete_slash(prefix:sub(slash), self.session.available_commands)
+		local items = mentions.complete_slash(prefix:sub(slash), self.session.available_commands, config.get().prompts)
 		self.ac_popup:show(self.input_win, "slash", slash, items)
 		return
 	end
@@ -789,6 +802,27 @@ function ChatUI:copy_code_block()
 	pcall(vim.fn.setreg, '"', code)
 	local line_cnt = #vim.split(code, "\n", { plain = true })
 	vim.notify(i18n.t("notify.copied_code", line_cnt), vim.log.levels.INFO)
+end
+
+function ChatUI:jump_to_target()
+	review.jump_to_target(self)
+end
+
+function ChatUI:open_diff_preview()
+	review.open_diff_preview(self)
+end
+
+function ChatUI:apply_code_block()
+	review.apply_code_block(self, M.extract_code_block_at)
+end
+
+function ChatUI:edit_last_prompt()
+	review.edit_last_prompt(self)
+end
+
+---@param path string|nil
+function ChatUI:export_markdown(path)
+	return review.export_markdown(self.session, path)
 end
 
 ---@param tool AgyToolView
@@ -1090,6 +1124,56 @@ function ChatUI:build_palette_entries()
 			keywords = "tool diff detail 详情",
 			run = function()
 				self:inspect_tool_under_cursor()
+			end,
+		},
+		{
+			id = "jump_file",
+			key = km.jump_file,
+			title = i18n.t("palette.jump_file.title"),
+			desc = i18n.t("palette.jump_file.desc"),
+			keywords = "jump file goto location 跳转 打开 文件",
+			run = function()
+				self:jump_to_target()
+			end,
+		},
+		{
+			id = "diff_preview",
+			key = km.diff_preview,
+			title = i18n.t("palette.diff_preview.title"),
+			desc = i18n.t("palette.diff_preview.desc"),
+			keywords = "diff compare review 对比 差异",
+			run = function()
+				self:open_diff_preview()
+			end,
+		},
+		{
+			id = "apply_code",
+			key = km.apply_code,
+			title = i18n.t("palette.apply_code.title"),
+			desc = i18n.t("palette.apply_code.desc"),
+			keywords = "apply write insert code 应用 写回 代码",
+			run = function()
+				self:apply_code_block()
+			end,
+		},
+		{
+			id = "edit_last_prompt",
+			key = km.edit_last_prompt,
+			title = i18n.t("palette.edit_last_prompt.title"),
+			desc = i18n.t("palette.edit_last_prompt.desc"),
+			keywords = "edit resend retry last prompt 重编辑 重发",
+			run = function()
+				self:edit_last_prompt()
+			end,
+		},
+		{
+			id = "export_chat",
+			key = ":AgyExport",
+			title = i18n.t("palette.export_chat.title"),
+			desc = i18n.t("palette.export_chat.desc"),
+			keywords = "export markdown save 导出 保存",
+			run = function()
+				self:export_markdown()
 			end,
 		},
 		{
@@ -2064,7 +2148,7 @@ function ChatUI:submit_input()
 		return
 	end
 
-	-- 客户端本地快捷指令（如 /model、/new、/fork）直接在本地路由执行，不消耗大模型轮次
+	-- 客户端本地快捷指令（如 /model、/new、/fork、/export）直接在本地路由执行，不消耗大模型轮次
 	local local_cmd = mentions.match_local_command(text)
 	if local_cmd and #self.staged_attachments == 0 then
 		if self.input_buf and vim.api.nvim_buf_is_valid(self.input_buf) then
@@ -2073,6 +2157,17 @@ function ChatUI:submit_input()
 		end
 		self:run_action(local_cmd.action)
 		return
+	end
+
+	-- 展开自定义 Prompt 模板（如 /review、/tests、/explain）；未手工指定 @ 时自动附带当前 @buffer
+	local tpl = mentions.match_prompt_template(text, config.get().prompts)
+	local final_text = text
+	local mention_input = text
+	if tpl then
+		final_text = tpl.trailing ~= "" and (tpl.prompt .. "\n\n" .. tpl.trailing) or tpl.prompt
+		if #self.staged_attachments == 0 and not text:find("@", 1, true) then
+			mention_input = text .. " @buffer"
+		end
 	end
 
 	if text ~= "" then
@@ -2085,8 +2180,8 @@ function ChatUI:submit_input()
 	self.history_cursor = 0
 	self.draft_backup = ""
 
-	-- 解析正文中内联的 @file / @buffer / @diagnostics / @rules:* 为标准 ACP resource 块
-	local mention_blocks, mention_tags = mentions.resolve_mentions(text, {
+	-- 解析正文中内联的 @file / @buffer / @diagnostics / @git / @diff / @quickfix / @rules:* 为标准 ACP resource 块
+	local mention_blocks, mention_tags = mentions.resolve_mentions(mention_input, {
 		cwd = self.session.cwd,
 		prev_buf = self.prev_buf,
 	})
@@ -2108,7 +2203,7 @@ function ChatUI:submit_input()
 	end
 
 	local context = require("agy.context")
-	local blocks, display_text = context.build_prompt(text, all_attachments, all_tags)
+	local blocks, display_text = context.build_prompt(final_text, all_attachments, all_tags)
 	self.staged_attachments = {}
 	self.staged_tags = {}
 
@@ -2144,7 +2239,7 @@ function M.complete_slash_commands(findstart, base)
 		return mentions.complete_at(base, cwd)
 	end
 	local cmds = active_ui_instance and active_ui_instance.session.available_commands or {}
-	return mentions.complete_slash(base, cmds)
+	return mentions.complete_slash(base, cmds, config.get().prompts)
 end
 
 ---@param session AgySession

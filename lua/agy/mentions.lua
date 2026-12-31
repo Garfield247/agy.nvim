@@ -26,6 +26,7 @@ M.LOCAL_COMMANDS = {
 	{ name = "mode", description = "Switch execution mode (default/accept-edits/auto/plan)", action = "switch_mode" },
 	{ name = "effort", description = "Switch reasoning effort level (thought_level)", action = "switch_effort" },
 	{ name = "usage", description = "Show 5h/7w account quota usage", action = "show_usage" },
+	{ name = "export", description = "Export current conversation to Markdown", action = "export_chat" },
 	{ name = "restart", description = "Restart agy acp background process", action = "restart" },
 	{ name = "cancel", description = "Cancel current turn", action = "cancel" },
 	{ name = "log", description = "Show agy acp stderr diagnostic logs", action = "show_log" },
@@ -46,6 +47,30 @@ function M.match_local_command(text)
 		return nil
 	end
 	return LOCAL_CMD_MAP[cmd_name]
+end
+
+--- 匹配用户在配置 prompts 中定义的斜杠模板（支持 `/review [补充要求]`）
+---@param text string
+---@param prompts table<string, { description?: string, prompt: string }>|nil
+---@return { name: string, prompt: string, trailing: string }|nil
+function M.match_prompt_template(text, prompts)
+	if type(prompts) ~= "table" then
+		return nil
+	end
+	local trimmed = vim.trim(text or "")
+	local name, rest = trimmed:match("^/([%w_%-]+)%s*(.*)$")
+	if not name then
+		return nil
+	end
+	local tpl = prompts[name]
+	if type(tpl) ~= "table" or type(tpl.prompt) ~= "string" or tpl.prompt == "" then
+		return nil
+	end
+	return {
+		name = name,
+		prompt = tpl.prompt,
+		trailing = vim.trim(rest or ""),
+	}
 end
 
 --- 模糊匹配评分：支持连续子串与按序子序列匹配，返回分数（nil 表示不匹配）
@@ -282,13 +307,17 @@ end
 --- 生成 `/` 指令补全项（合并 ACP 服务端指令/Skills 与客户端本地快捷指令）
 ---@param query string
 ---@param server_commands table[]|nil
+--- 生成 `/` 斜杠指令与自定义 Prompt 模板补全项
+---@param query string
+---@param server_commands table[]|nil
+---@param prompts table<string, { description?: string, prompt: string }>|nil
 ---@return table[] items
-function M.complete_slash(query, server_commands)
+function M.complete_slash(query, server_commands, prompts)
 	local q = (query or ""):gsub("^/", "")
 	local items = {}
 	local seen = {}
 
-	local function push_item(name, desc, kind_tag, local_action)
+	local function push_item(name, desc, kind_tag, local_action, boost)
 		if seen[name] then
 			return
 		end
@@ -296,7 +325,7 @@ function M.complete_slash(query, server_commands)
 		if score then
 			seen[name] = true
 			table.insert(items, {
-				score = score + (local_action and 20 or 0),
+				score = score + (boost or (local_action and 20 or 0)),
 				word = "/" .. name .. " ",
 				abbr = "/" .. name,
 				kind = kind_tag,
@@ -307,11 +336,18 @@ function M.complete_slash(query, server_commands)
 	end
 
 	for _, cmd in ipairs(M.LOCAL_COMMANDS) do
-		push_item(cmd.name, cmd.description, "[local]", cmd.action)
+		push_item(cmd.name, cmd.description, "[local]", cmd.action, 20)
+	end
+	if type(prompts) == "table" then
+		for name, tpl in pairs(prompts) do
+			if type(name) == "string" and type(tpl) == "table" and type(tpl.prompt) == "string" then
+				push_item(name, tpl.description or tpl.prompt:sub(1, 48), "[tpl]", nil, 15)
+			end
+		end
 	end
 	for _, cmd in ipairs(server_commands or {}) do
 		if type(cmd.name) == "string" then
-			push_item(cmd.name, cmd.description, "[agy]", nil)
+			push_item(cmd.name, cmd.description, "[agy]", nil, 0)
 		end
 	end
 
@@ -358,6 +394,10 @@ function M.complete_at(query, cwd, on_async_ready)
 
 	add("buffer", "[ctx]", "Current active source buffer", 250)
 	add("diagnostics", "[ctx]", "Current buffer LSP diagnostics", 240)
+	add("git", "[ctx]", "Git branch status & recent commits", 235)
+	add("diff", "[ctx]", "Unstaged git diff in workspace", 232)
+	add("staged", "[ctx]", "Staged git diff (--cached)", 230)
+	add("quickfix", "[ctx]", "Current Neovim quickfix list items", 225)
 
 	for _, r in ipairs(M.discover_rules(cwd)) do
 		add(r.word, "[rule]", r.desc, 220)
@@ -488,6 +528,78 @@ local function collect_file_path(path, start_line, end_line)
 	}, "@" .. vim.fn.fnamemodify(abs, ":.")
 end
 
+local MAX_GIT_BYTES = 24 * 1024
+
+---@param cwd string
+---@param args string[]
+---@return boolean ok, string stdout
+local function run_git_sync(cwd, args)
+	local cmd = { "git", "-C", cwd }
+	for _, a in ipairs(args) do
+		table.insert(cmd, a)
+	end
+	local res = vim.system(cmd, { text = true, timeout = 3000 }):wait()
+	if not res or res.code ~= 0 then
+		return false, vim.trim((res and res.stderr) or "")
+	end
+	return true, res.stdout or ""
+end
+
+---@param cwd string
+---@param kind "git"|"diff"|"staged"
+---@return table|nil block, string|nil tag
+local function collect_git_context(cwd, kind)
+	if kind == "git" then
+		local ok_st, st_out = run_git_sync(cwd, { "status", "-sb" })
+		if not ok_st then
+			return nil, nil
+		end
+		local ok_log, log_out = run_git_sync(cwd, { "log", "-n", "5", "--oneline" })
+		local body = "### Git Status\n```text\n" .. vim.trim(st_out) .. "\n```"
+		if ok_log and vim.trim(log_out) ~= "" then
+			body = body .. "\n\n### Recent Commits\n```text\n" .. vim.trim(log_out) .. "\n```"
+		end
+		return { type = "text", text = body }, "@git"
+	end
+
+	local args = kind == "staged" and { "diff", "--cached" } or { "diff" }
+	local ok, out = run_git_sync(cwd, args)
+	if not ok then
+		return nil, nil
+	end
+	local text = vim.trim(out)
+	if text == "" then
+		text = kind == "staged" and "(no staged changes)" or "(no unstaged changes)"
+	elseif #text > MAX_GIT_BYTES then
+		text = text:sub(1, MAX_GIT_BYTES) .. "\n... [diff truncated at 24KB] ..."
+	end
+	return {
+		type = "text",
+		text = string.format("### Git %s\n```diff\n%s\n```", kind == "staged" and "Staged Diff" or "Diff", text),
+	}, "@" .. kind
+end
+
+---@param cwd string
+---@return table|nil block, string|nil tag
+local function collect_quickfix_context(cwd)
+	local qf = vim.fn.getqflist({ title = 1, items = 1 })
+	local items = qf and qf.items or {}
+	if #items == 0 then
+		return nil, nil
+	end
+	local lines = { string.format("Quickfix List (%s, %d item(s)):", tostring(qf.title or "quickfix"), #items) }
+	for i = 1, math.min(#items, 100) do
+		local it = items[i]
+		local fname = it.bufnr and it.bufnr > 0 and vim.api.nvim_buf_get_name(it.bufnr) or ""
+		if fname ~= "" and fname:sub(1, #cwd) == cwd then
+			fname = fname:sub(#cwd + 2)
+		end
+		local kind = (it.type and it.type ~= "") and (" [" .. it.type .. "]") or ""
+		table.insert(lines, string.format("- %s:%d:%d%s %s", fname ~= "" and fname or "<nofile>", it.lnum or 0, it.col or 0, kind, vim.trim(it.text or "")))
+	end
+	return { type = "text", text = table.concat(lines, "\n") }, "@quickfix"
+end
+
 --- 从用户输入文本中提取全部 @ 引用并解析为 ACP resource/text 上下文块
 ---@param text string
 ---@param opts { cwd: string, prev_buf?: integer|nil }
@@ -522,6 +634,18 @@ function M.resolve_mentions(text, opts)
 						end
 						table.insert(tags, summary or "@diagnostics")
 					end
+				end
+			elseif clean == "git" or clean == "diff" or clean == "staged" then
+				local b, t = collect_git_context(cwd, clean)
+				if b then
+					table.insert(blocks, b)
+					table.insert(tags, t)
+				end
+			elseif clean == "quickfix" then
+				local b, t = collect_quickfix_context(cwd)
+				if b then
+					table.insert(blocks, b)
+					table.insert(tags, t)
 				end
 			elseif clean:match("^rules:") then
 				local target_name = clean:sub(7)

@@ -22,6 +22,8 @@ h.run_suite("init_spec", {
 				"AgyMode",
 				"AgyEffort",
 				"AgyUsage",
+				"AgyDiff",
+				"AgyExport",
 				"AgyRestart",
 				"AgyCancel",
 				"AgyLog",

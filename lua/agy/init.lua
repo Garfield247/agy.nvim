@@ -130,6 +130,9 @@ local function ensure_runtime()
 		show_log = function()
 			M.show_log()
 		end,
+		export_chat = function()
+			M.export()
+		end,
 	})
 
 	local dir_group = vim.api.nvim_create_augroup("AgyDirSync", { clear = true })
@@ -281,6 +284,17 @@ end
 function M.show_usage()
 	local _, ui = ensure_runtime()
 	ui:run_action("show_usage")
+end
+
+function M.diff()
+	local _, ui = ensure_runtime()
+	ui:open_diff_preview()
+end
+
+---@param path string|nil
+function M.export(path)
+	local _, ui = ensure_runtime()
+	return ui:export_markdown(path)
 end
 
 function M.restart()

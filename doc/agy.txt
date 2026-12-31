@@ -35,6 +35,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
                         `auto`/`plan`).
 :AgyEffort              Switch thinking level (`thought_level`).
 :AgyUsage               Open 5h / 7w account quota usage floating modal.
+:AgyDiff                Review tool file modifications with side-by-side diff.
+:AgyExport [path]       Export current chat session as structured Markdown.
 :AgyRestart             Restart the `agy acp` process and start a fresh session.
 :AgyCancel              Cancel the active turn and pending permissions.
 :AgyLog                 Open a scratch split with `agy acp` stderr logs.
@@ -87,7 +89,11 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `gl`        Toggle between floating and split layouts
 `zt`        Toggle folding/expanding thinking blocks
 `gy`        Copy fenced code block under cursor (or nearest block)
+`gp`        Apply fenced code block into previous editable buffer (insert/replace)
 `K`         Inspect tool call input/output/diff details in floating preview
+`gd`        Jump to file path or tool location under cursor
+`gD`        Open native side-by-side diff tab for tool file edits
+`gr`        Load last user prompt back into input pane to edit & resend
 `gu`        Open 5h / 7w quota usage modal
 `ga`        Re-open pending `ask_question` interactive modal
 `<C-g>`     Attach workspace file or open buffer as context (Normal & Insert)
@@ -101,8 +107,8 @@ Client Protocol server) over stdio NDJSON without external runtime layers.
 `gn`        New session
 `<CR>`      Send prompt (in prompt buffer Normal mode)
 `<C-s>`     Send prompt (in prompt buffer Insert mode)
-`/`         Auto-complete CLI commands, local actions (`/model`, `/usage`, ...), and skills
-`@`         Auto-complete and embed `@file`, `@file#L10-L20`, `@dir/`, `@buffer`, `@diagnostics`, `@rules:*`
+`/`         Auto-complete CLI commands, local actions (`/model`, `/export`, ...), prompt templates (`/review`, `/tests`, `/explain`), and skills
+`@`         Auto-complete and embed `@file`, `@file#L10-L20`, `@dir/`, `@buffer`, `@diagnostics`, `@git`, `@diff`, `@staged`, `@quickfix`, `@rules:*`
 `<C-j>/<C-k>` Navigate items in `/` or `@` completion popup (`<Tab>`/`<CR>` apply, `<C-e>` hide)
 `<C-p>/<C-n>` Cycle persistent prompt history (or navigate completion menu when visible)
 `<1-9>/y/n` Approve/deny in floating permission dialog (`<Esc>` cancels)

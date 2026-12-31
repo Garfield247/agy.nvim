@@ -8,6 +8,7 @@ local ns = vim.api.nvim_create_namespace("agy_ac_popup")
 
 local KIND_HL = {
 	["[local]"] = "AgySlashCmd",
+	["[tpl]"] = "AgyPlanHeader",
 	["[agy]"] = "AgyPlanHeader",
 	["[ctx]"] = "AgyToolDone",
 	["[buf]"] = "AgyMention",

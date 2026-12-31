@@ -247,6 +247,8 @@ require("lualine").setup({
 | `:AgyMode` | 动态切换执行模式（`default` / `accept-edits` / `auto` / `plan`） |
 | `:AgyEffort` | 动态切换思考强度（`thought_level`） |
 | `:AgyUsage` | 打开 5h / 7w 账号配额详情浮窗 |
+| `:AgyDiff` | 打开本轮工具文件改动的原生并排 Diff 审阅标签页 |
+| `:AgyExport [path]` | 导出当前 AGY 对话为结构化 Markdown 文档 |
 | `:AgyRestart` | 重启 `agy acp` 后台进程并新建会话 |
 | `:AgyCancel` | 中断当前轮次与挂起的权限审批弹窗 |
 | `:AgyLog` | 打开只读分屏查看 `agy acp` 进程的 `stderr` 诊断日志 |
@@ -265,7 +267,11 @@ require("lualine").setup({
 | `gl` | Normal | 切换分屏 / 居中浮窗布局 |
 | `zt` | Normal | 展开 / 折叠思考过程 |
 | `gy` | Normal（对话窗） | 复制光标所在（或最近）围栏代码块 |
+| `gp` | Normal（对话窗） | 将代码块应用写回先前源码窗口（插入或全文件替换） |
 | `K` | Normal（对话窗） | 浮窗预览 Tool 完整输入输出与 Diff |
+| `gd` | Normal（对话窗） | 在源码窗中跳转打开光标处路径或工具位置 |
+| `gD` | Normal（对话窗） | 打开原生并排 Diff 对比页审阅改动（按 `q` 关闭） |
+| `gr` | Normal（对话窗） | 将上一条用户提问填回输入框修改并重发 |
 | `gu` | Normal | 打开 5h / 7w 配额详情浮窗（浮窗内按 `r` 强制刷新） |
 | `ga` | Normal | 重开当前挂起的 `ask_question` 交互浮窗 |
 | `<C-g>` | Normal / Insert | 附加工作区文件或已打开 Buffer 作为上下文 |
@@ -283,11 +289,14 @@ require("lualine").setup({
 - **`@` 上下文引用**：
   - `@buffer` — 嵌入先前聚焦的源码 Buffer（包含未保存修改）
   - `@diagnostics` — 嵌入先前源码 Buffer 的 LSP Diagnostics
+  - `@git` / `@diff` / `@staged` — 嵌入仓库分支状态与近期提交、未暂存改动或已暂存 `git diff`
+  - `@quickfix` — 嵌入当前 Neovim Quickfix 报错或检索条目列表
   - `@path/to/file` / `@path/to/file#L10-L20` — 嵌入指定文件或行区间（文件已打开时优先读取内存 Buffer）
   - `@dir/` — 引用工作区目录路径
   - `@rules:<name>` — 嵌入项目或全局规则文件（`AGENTS.md`、`.agents/rules/*.md`、`~/.gemini/config/rules/*.md`）
 - **`/` 斜杠指令**：
-  - **本地快捷指令**：`/new`、`/clear`、`/fork`、`/sessions`、`/model`、`/mode`、`/effort`、`/usage`、`/restart`、`/cancel`、`/log`
+  - **本地快捷指令**：`/new`、`/clear`、`/fork`、`/sessions`、`/model`、`/mode`、`/effort`、`/usage`、`/export`、`/restart`、`/cancel`、`/log`
+  - **自定义 Prompt 模板（`prompts`）**：内置 `/review`、`/tests`、`/explain`（未手动加 `@` 时自动附带当前 `@buffer`），可在 `setup({ prompts = ... })` 扩展
   - **服务端指令与 Skills**：自动同步自 `agy acp` 的 `available_commands_update` 推送列表
 
 ### 偏好记忆、配额监控与环境诊断

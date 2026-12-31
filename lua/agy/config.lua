@@ -59,6 +59,10 @@ local M = {}
 ---@field answer_question string 唤起当前挂起的 ask_question 交互浮窗键
 ---@field copy_code string 对话窗复制光标所在/最近代码块键
 ---@field inspect_tool string 对话窗查看 Tool 调用完整输入输出与 Diff 浮窗键
+---@field jump_file string 对话窗跳转到光标下文件或工具改动位置键
+---@field diff_preview string 对话窗打开工具改动原生并排 Diff 键
+---@field apply_code string 对话窗将代码块应用写回上次源码窗口键
+---@field edit_last_prompt string 对话窗还原上一条提问到输入框重编辑键
 ---@field usage string 查看 5h/7w 配额详情浮窗键
 ---@field help string 打开面板快捷键检索浮窗键
 
@@ -74,6 +78,7 @@ local M = {}
 ---@field preferences AgyPreferencesConfig
 ---@field ui AgyUiConfig
 ---@field keymaps AgyKeymapConfig
+---@field prompts table<string, { description?: string, prompt: string }> 自定义斜杠提示词模板（输入 /name 自动补全并在提交时展开）
 
 ---@type AgyConfig
 M.defaults = {
@@ -139,8 +144,26 @@ M.defaults = {
 		answer_question = "ga",
 		copy_code = "gy",
 		inspect_tool = "K",
+		jump_file = "gd",
+		diff_preview = "gD",
+		apply_code = "gp",
+		edit_last_prompt = "gr",
 		usage = "gu",
 		help = "?",
+	},
+	prompts = {
+		review = {
+			description = "Review current code/diff for bugs & edge cases",
+			prompt = "Please review the attached code or changes thoroughly for correctness, edge cases, race conditions, security risks, and maintainability.",
+		},
+		tests = {
+			description = "Write unit & falsification tests for current code",
+			prompt = "Please write comprehensive unit tests (including failure/falsification cases) for the attached code.",
+		},
+		explain = {
+			description = "Explain architecture and control flow of current code",
+			prompt = "Please explain how the attached code works concisely, focusing on architecture, state transitions, and subtle edge cases.",
+		},
 	},
 }
 
@@ -200,6 +223,7 @@ local function validate(cfg)
 		type(cfg.history.max_items) == "number" and cfg.history.max_items >= 1,
 		"agy.config: `history.max_items` must be >= 1"
 	)
+	assert(type(cfg.prompts) == "table", "agy.config: `prompts` must be a table")
 end
 
 ---@param user_opts table|nil

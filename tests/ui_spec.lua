@@ -671,4 +671,123 @@ h.run_suite("ui_spec", {
 			config.setup({})
 		end,
 	},
+	{
+		"review_jump_diff_apply_edit_prompt_export_and_slash_template",
+		function()
+			local review = require("agy.ui.review")
+			config.setup({
+				lang = "en",
+				ui = { layout = "split", auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+
+			-- 创建真实可写源码文件并用正常窗口打开作为 prev_win / prev_buf
+			local src_path = vim.fn.tempname() .. ".lua"
+			local sf = assert(io.open(src_path, "wb"))
+			sf:write("local a = 1\nlocal b = 2\n")
+			sf:close()
+			vim.cmd("edit " .. vim.fn.fnameescape(src_path))
+			local src_win = vim.api.nvim_get_current_win()
+			local src_buf = vim.api.nvim_get_current_buf()
+
+			local sess = session_mod.new({ cwd = vim.fn.fnamemodify(src_path, ":h") })
+			local sent_blocks = nil
+			sess.prompt = function(_, blocks)
+				sent_blocks = blocks
+			end
+			sess.turns = {
+				{ role = "user", text = "old question to resend" },
+				{
+					role = "assistant",
+					text = "Check line in " .. src_path .. ":2\n```lua\nlocal c = 3\n```",
+					tools = {
+						{
+							id = "t_diff",
+							title = "Edit target",
+							status = "completed",
+							locations = { { path = src_path, line = 2 } },
+							raw_content = {
+								{ type = "diff", path = src_path, oldText = "local a = 1\nlocal b = 2\n", newText = "local a = 1\nlocal b = 99\n" },
+							},
+						},
+					},
+				},
+			}
+
+			local ui = chat_mod.new(sess)
+			ui:open(false, "split")
+			ui:flush_render()
+
+			-- 1. 路径解析与 gd 跳转至源码文件第 2 行
+			local parsed_abs, parsed_line = review.parse_target_under_cursor(
+				"See " .. src_path .. ":2 for details",
+				sess.cwd,
+				sess.turns[2].tools
+			)
+			h.assert_eq(vim.fn.fnamemodify(src_path, ":p"), parsed_abs)
+			h.assert_eq(2, parsed_line)
+
+			local lines = vim.api.nvim_buf_get_lines(ui.chat_buf, 0, -1, false)
+			for i, l in ipairs(lines) do
+				if l:find("Check line in", 1, true) then
+					vim.api.nvim_win_set_cursor(ui.chat_win, { i, 0 })
+					break
+				end
+			end
+			ui:jump_to_target()
+			h.assert_eq(src_win, vim.api.nvim_get_current_win())
+			h.assert_eq(2, vim.api.nvim_win_get_cursor(src_win)[1])
+
+			-- 2. gD 打开原生并排 diff 标签页并按 q 可关回原标签
+			local tabs_before = #vim.api.nvim_list_tabpages()
+			ui:open_diff_preview()
+			h.assert_eq(tabs_before + 1, #vim.api.nvim_list_tabpages(), "open_diff_preview must open a diff tab")
+			h.assert_true(vim.wo.diff, "diff tab window must have diff enabled")
+			vim.cmd("tabclose")
+
+			-- 3. gp 将代码块写回前一个源码 Buffer（选择插入或替换）
+			local orig_select = vim.ui.select
+			vim.ui.select = function(items, _, on_choice)
+				on_choice(items[1]) -- insert after cursor line 2
+			end
+			for i, l in ipairs(lines) do
+				if l:find("local c = 3", 1, true) then
+					vim.api.nvim_win_set_cursor(ui.chat_win, { i, 0 })
+					break
+				end
+			end
+			ui:apply_code_block()
+			local updated_src = table.concat(vim.api.nvim_buf_get_lines(src_buf, 0, -1, false), "\n")
+			h.assert_contains("local c = 3", updated_src)
+			vim.ui.select = orig_select
+
+			-- 4. gr 重编辑上一条提问
+			ui:edit_last_prompt()
+			h.assert_eq("old question to resend", vim.api.nvim_buf_get_lines(ui.input_buf, 0, 1, false)[1])
+
+			-- 5. /review 斜杠模板提交时自动展开并携带 @buffer
+			vim.api.nvim_buf_set_lines(ui.input_buf, 0, -1, false, { "/review" })
+			ui:submit_input()
+			h.assert_true(sent_blocks ~= nil and #sent_blocks >= 2, "/review must expand prompt and auto-attach @buffer")
+			h.assert_contains("Please review", sent_blocks[1].text)
+			h.assert_eq("resource", sent_blocks[2].type)
+
+			-- 6. :AgyExport 导出 Markdown 至磁盘文件
+			local exp_path = vim.fn.tempname() .. ".md"
+			ui:export_markdown(exp_path)
+			local ef = assert(io.open(exp_path, "rb"))
+			local exp_txt = ef:read("*a")
+			ef:close()
+			h.assert_contains("old question to resend", exp_txt)
+			h.assert_contains("Edit target", exp_txt)
+
+			ui:close()
+			pcall(vim.cmd, "bwipeout! " .. src_buf)
+			os.remove(src_path)
+			os.remove(exp_path)
+			config.setup({})
+		end,
+	},
 })
