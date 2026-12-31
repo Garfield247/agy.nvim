@@ -7,7 +7,7 @@ local MAX_EMBED_BYTES = 200 * 1024
 
 ---@type table<string, { ts: number, files: string[], dirs: string[] }>
 local workspace_cache = {}
----@type table<string, fun(files: string[], dirs: string[])[]>
+---@type table<string, { active: boolean, cbs: fun(files: string[], dirs: string[])[] }>
 local inflight_scans = {}
 local CACHE_TTL_SEC = 10
 
@@ -179,24 +179,24 @@ function M.scan_workspace_async(cwd, cb)
 		return
 	end
 
-	if cb then
-		inflight_scans[cwd] = inflight_scans[cwd] or {}
-		table.insert(inflight_scans[cwd], cb)
-	elseif inflight_scans[cwd] then
+	local entry = inflight_scans[cwd]
+	if entry then
+		if cb then
+			table.insert(entry.cbs, cb)
+		end
 		return
-	else
-		inflight_scans[cwd] = {}
 	end
 
-	if #inflight_scans[cwd] > 1 then
-		return
-	end
+	inflight_scans[cwd] = {
+		active = true,
+		cbs = cb and { cb } or {},
+	}
 
 	local function finish(files, dirs)
 		workspace_cache[cwd] = { ts = os.time(), files = files, dirs = dirs }
-		local cbs = inflight_scans[cwd] or {}
+		local finished = inflight_scans[cwd]
 		inflight_scans[cwd] = nil
-		for _, fn in ipairs(cbs) do
+		for _, fn in ipairs((finished and finished.cbs) or {}) do
 			pcall(fn, files, dirs)
 		end
 	end

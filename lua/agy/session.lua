@@ -358,7 +358,9 @@ function Session:ensure_connected(cb)
 		on_exit = function(code, signal)
 			self.initialized = false
 			self.inflight_prompts = 0
+			self.loading_session_id = nil
 			self.broker:cancel_all_permissions()
+			self:_clear_pending_ask()
 			if self.phase ~= "CLOSING" then
 				self.phase = "DEAD"
 				self:_emit("error", string.format("ACP process exited unexpectedly (code=%d, signal=%d)", code, signal))

@@ -407,8 +407,10 @@ function ChatUI:_bind_input_keymaps(buf)
 
 	vim.keymap.set("i", "<Tab>", function()
 		if self.ac_popup:is_open() then
+			local item = self.ac_popup:current_item()
+			local trigger_col = self.ac_popup.trigger_col
 			vim.schedule(function()
-				self:_accept_ac_item()
+				self:_accept_ac_item(item, trigger_col)
 			end)
 			return ""
 		end
@@ -427,8 +429,10 @@ function ChatUI:_bind_input_keymaps(buf)
 
 	vim.keymap.set("i", "<CR>", function()
 		if self.ac_popup:is_open() then
+			local item = self.ac_popup:current_item()
+			local trigger_col = self.ac_popup.trigger_col
 			vim.schedule(function()
-				self:_accept_ac_item()
+				self:_accept_ac_item(item, trigger_col)
 			end)
 			return ""
 		end
@@ -539,14 +543,16 @@ function ChatUI:_update_ac_popup()
 end
 
 --- 确认插入当前选中的补全项；若为无参本地指令则立即执行，若为 @dir/ 则无缝继续钻取子目录
+---@param captured_item table|nil
+---@param captured_col integer|nil
 ---@return boolean accepted
-function ChatUI:_accept_ac_item()
-	local item = self.ac_popup:current_item()
+function ChatUI:_accept_ac_item(captured_item, captured_col)
+	local item = captured_item or self.ac_popup:current_item()
 	if not item or not self.input_buf or not vim.api.nvim_buf_is_valid(self.input_buf) then
 		return false
 	end
 
-	local trigger_col = self.ac_popup.trigger_col
+	local trigger_col = captured_col or self.ac_popup.trigger_col
 	if item.local_action then
 		local action = item.local_action
 		self.ac_popup:close()
@@ -891,8 +897,9 @@ function ChatUI:inspect_tool_under_cursor()
 	end
 
 	local matched = nil
-	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) then
-		local cur_line = vim.api.nvim_get_current_line()
+	if self.chat_win and vim.api.nvim_win_is_valid(self.chat_win) and self.chat_buf and vim.api.nvim_buf_is_valid(self.chat_buf) then
+		local row = vim.api.nvim_win_get_cursor(self.chat_win)[1]
+		local cur_line = vim.api.nvim_buf_get_lines(self.chat_buf, row - 1, row, false)[1] or ""
 		for _, t in ipairs(all_tools) do
 			if t.title and cur_line:find(t.title, 1, true) then
 				matched = t

@@ -65,8 +65,64 @@ for line in sys.stdin:
             "sessionId": sid,
             "configOptions": []
         }})
+    elif m == "session/fork":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "sessionId": "fork-sess-2",
+            "configOptions": []
+        }})
+    elif m == "session/resume":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "sessionId": msg["params"]["sessionId"],
+            "configOptions": []
+        }})
     elif m == "session/close":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
+]]
+
+local mock_cancel_crash_py = [[
+import sys, json
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+pending_prompt_id = None
+for line in sys.stdin:
+    msg = json.loads(line)
+    m = msg.get("method")
+    mid = msg.get("id")
+    if m == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentInfo": {"name": "MockCancel", "version": "0.1"}}})
+    elif m == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "cancel-sess-1", "configOptions": []}})
+    elif m == "session/prompt":
+        txt = msg["params"]["prompt"][0].get("text", "")
+        if txt == "hang_and_cancel":
+            pending_prompt_id = mid
+            sid = msg["params"]["sessionId"]
+            send({"jsonrpc": "2.0", "id": "perm-hang", "method": "session/request_permission", "params": {
+                "sessionId": sid,
+                "toolCall": {"toolCallId": "tc-hang", "title": "Risky op", "kind": "execute"},
+                "options": [{"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"}]
+            }})
+        elif txt == "steer_crash":
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": msg["params"]["sessionId"],
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "ask-crash",
+                    "name": "ask_question",
+                    "status": "in_progress",
+                    "rawInput": {"questions": [{"question": "Q?", "options": ["A", "B"]}]}
+                }
+            }})
+            sys.exit(3)
+        elif txt == "steer_follow":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+    elif m == "session/cancel":
+        if pending_prompt_id is not None:
+            send({"jsonrpc": "2.0", "id": pending_prompt_id, "result": {"stopReason": "cancelled"}})
+            pending_prompt_id = None
 ]]
 
 h.run_suite("session_e2e_spec", {
@@ -128,8 +184,103 @@ h.run_suite("session_e2e_spec", {
 			h.assert_eq("Old answer", sess.turns[2].text)
 			h.assert_eq("end_turn", sess.turns[2].stop_reason)
 
+			-- 已有对话轮次时，sync_cwd 必须拒绝切换防止污染活跃上下文
+			h.assert_eq(false, sess:sync_cwd("/tmp"))
+
+			-- 测试 fork / resume / restart
+			local fork_err, fork_sid
+			sess:fork_session(nil, nil, function(e, id)
+				fork_err, fork_sid = e, id
+			end)
+			h.wait_until(function()
+				return fork_sid ~= nil or fork_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, fork_err)
+			h.assert_eq("fork-sess-2", fork_sid)
+
+			local res_err, res_sid
+			sess:resume_session("resumed-77", vim.uv.cwd(), "Resumed", function(e, id)
+				res_err, res_sid = e, id
+			end)
+			h.wait_until(function()
+				return res_sid ~= nil or res_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, res_err)
+			h.assert_eq("resumed-77", res_sid)
+
+			local restart_err, restart_sid
+			sess:restart(vim.uv.cwd(), function(e, id)
+				restart_err, restart_sid = e, id
+			end)
+			h.wait_until(function()
+				return restart_sid ~= nil or restart_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, restart_err)
+			h.assert_eq("mock-sess-1", restart_sid)
+			h.assert_eq(0, #sess.turns)
+			h.assert_eq(true, sess:sync_cwd("/tmp"))
+
 			sess:shutdown()
 			h.assert_eq("IDLE", sess.phase)
+			config.setup({})
+		end,
+	},
+	{
+		"cancel_releases_permission_and_crash_clears_ask_then_recovers",
+		function()
+			config.setup({ ui = { auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false }, preferences = { persist = false } })
+			local sess = session_mod.new({
+				cwd = vim.uv.cwd(),
+				override_transport_opts = {
+					cmd = "python3",
+					args = { "-u", "-c", mock_cancel_crash_py },
+				},
+				broker_hooks = {
+					-- 故意保持挂起，检验 session:cancel 是否正确释放
+					prompt_permission = function() end,
+				},
+			})
+
+			local p_err, p_res
+			sess:prompt("hang_and_cancel", nil, function(e, r)
+				p_err, p_res = e, r
+			end)
+			h.wait_until(function()
+				return sess.phase == "AWAITING_PERMISSION"
+			end, 3000)
+
+			sess:cancel()
+			h.wait_until(function()
+				return p_res ~= nil or p_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, p_err)
+			h.assert_eq("cancelled", p_res.stopReason)
+			h.assert_eq("READY", sess.phase)
+			h.assert_eq(0, sess.broker:pending_permission_count())
+
+			-- 触发子进程带挂起 ask_question 崩溃，必须清除 pending_ask_question 并进入 DEAD，随后可重启恢复
+			local crash_err
+			sess.loading_session_id = "stale-loading"
+			sess:prompt("steer_crash", nil, function(e)
+				crash_err = e
+			end)
+			h.wait_until(function()
+				return sess.phase == "DEAD" and crash_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, sess.pending_ask_question, "crash must clear pending_ask_question")
+			h.assert_eq(nil, sess.loading_session_id, "crash must clear loading_session_id")
+
+			local rec_err, rec_sid
+			sess:restart(vim.uv.cwd(), function(e, id)
+				rec_err, rec_sid = e, id
+			end)
+			h.wait_until(function()
+				return rec_sid ~= nil or rec_err ~= nil
+			end, 3000)
+			h.assert_eq(nil, rec_err)
+			h.assert_eq("READY", sess.phase)
+
+			sess:shutdown()
 			config.setup({})
 		end,
 	},
@@ -183,6 +334,17 @@ h.run_suite("session_e2e_spec", {
 			end, 5000)
 			h.assert_eq(nil, list_err)
 			h.assert_true(type(sessions) == "table" and #sessions > 0, "session/list should return saved sessions")
+
+			-- 测试 session/fork（零 token 创建分叉会话）
+			local fork_err, fork_sid
+			sess:fork_session(sid, "/Users/garfield/.config/nvim", function(e, id)
+				fork_err, fork_sid = e, id
+			end)
+			h.wait_until(function()
+				return fork_sid ~= nil or fork_err ~= nil
+			end, 6000)
+			h.assert_eq(nil, fork_err, "real agy acp session/fork should succeed")
+			h.assert_true(type(fork_sid) == "string" and fork_sid ~= sid, "fork must create new sessionId")
 
 			-- 测试 session/close 与进程回收
 			local close_done = false

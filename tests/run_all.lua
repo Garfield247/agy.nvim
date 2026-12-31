@@ -11,6 +11,7 @@ local suites = {
 	"tests/history_spec.lua",
 	"tests/prefs_spec.lua",
 	"tests/loading_spec.lua",
+	"tests/health_spec.lua",
 	"tests/ui_spec.lua",
 	"tests/init_spec.lua",
 }

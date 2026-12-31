@@ -289,4 +289,82 @@ h.run_suite("ui_spec", {
 			config.setup({})
 		end,
 	},
+	{
+		"copy_code_block_inspect_tool_and_usage_modal",
+		function()
+			config.setup({
+				ui = { layout = "float", auto_warmup = false },
+				usage = { auto_refresh = false },
+				history = { persist = false },
+				preferences = { persist = false },
+			})
+			local sess = session_mod.new({ cwd = vim.uv.cwd() })
+			sess.turns = {
+				{
+					role = "assistant",
+					text = "Try this:\n```lua\nprint('copied_ok')\n```",
+					thought = "",
+					tools = {
+						{
+							id = "tool-99",
+							title = "Edit demo.lua",
+							kind = "edit",
+							status = "completed",
+							raw_input = { path = "demo.lua" },
+							raw_content = {
+								{ type = "diff", path = "demo.lua", oldText = "a", newText = "b" },
+							},
+						},
+					},
+					tool_index = { ["tool-99"] = 1 },
+					stop_reason = "end_turn",
+				},
+			}
+			local ui = chat_mod.new(sess)
+			ui:open(false, "float")
+			ui:flush_render()
+
+			-- 1. 测试 gy 复制代码块到默认寄存器
+			ui:copy_code_block()
+			h.assert_eq("print('copied_ok')", vim.fn.getreg('"'))
+
+			-- 2. 测试 K 在当前光标行匹配工具并弹出 Tool Detail 浮窗（即使当前焦点在 input_win）
+			local lines = vim.api.nvim_buf_get_lines(ui.chat_buf, 0, -1, false)
+			for i, l in ipairs(lines) do
+				if l:find("Edit demo.lua", 1, true) then
+					vim.api.nvim_win_set_cursor(ui.chat_win, { i, 0 })
+					break
+				end
+			end
+			vim.api.nvim_set_current_win(ui.input_win)
+			local wins_before = #vim.api.nvim_list_wins()
+			ui:inspect_tool_under_cursor()
+			local wins_after = #vim.api.nvim_list_wins()
+			h.assert_eq(wins_before + 1, wins_after, "inspect_tool_under_cursor must open tool detail float")
+			local detail_buf = vim.api.nvim_get_current_buf()
+			local detail_txt = table.concat(vim.api.nvim_buf_get_lines(detail_buf, 0, -1, false), "\n")
+			h.assert_contains("Edit demo.lua", detail_txt)
+			h.assert_contains("Diff: demo.lua", detail_txt)
+			vim.api.nvim_win_close(0, true)
+
+			-- 3. 测试 usage 详情浮窗打开与关闭（注入缓存 + 禁掉 cmd 避免子进程）
+			local usage_mod = require("agy.usage")
+			local usage_ui = require("agy.ui.usage")
+			local rep = assert(usage_mod.parse_json('{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.8}]}]}}}'))
+			usage_mod._set_cache_for_test(rep, os.time())
+			config.setup({ cmd = "nonexistent-agy-test-skip", ui = { layout = "float", auto_warmup = false }, usage = { auto_refresh = false }, history = { persist = false } })
+			local u_wins_before = #vim.api.nvim_list_wins()
+			usage_ui.open(sess)
+			h.assert_eq(u_wins_before + 1, #vim.api.nvim_list_wins(), "usage modal must open")
+			local u_buf = vim.api.nvim_get_current_buf()
+			local u_txt = table.concat(vim.api.nvim_buf_get_lines(u_buf, 0, -1, false), "\n")
+			h.assert_contains("Gemini Models", u_txt)
+			h.assert_contains("80%", u_txt)
+			vim.api.nvim_win_close(0, true)
+			usage_mod.clear_cache()
+
+			ui:close()
+			config.setup({})
+		end,
+	},
 })

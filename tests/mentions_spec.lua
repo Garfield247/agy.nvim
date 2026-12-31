@@ -221,6 +221,39 @@ h.run_suite("mentions_spec", {
 			end, 4000)
 			h.assert_true(vim.tbl_contains(done_files, "pkg/hello.lua"), "async scan must return pkg/hello.lua")
 
+			-- 单飞竞态回归：先无回调预热触发扫描，紧接着有回调请求必须合并到同一次扫描结果
+			mentions.clear_cache()
+			local fp2 = dir .. "/pkg/second.lua"
+			local f2 = assert(io.open(fp2, "wb"))
+			f2:write("return 2\n")
+			f2:close()
+			local cb_files = nil
+			mentions.scan_workspace_async(dir, nil)
+			mentions.scan_workspace_async(dir, function(files)
+				cb_files = files
+			end)
+			h.wait_until(function()
+				return cb_files ~= nil
+			end, 4000)
+			h.assert_true(vim.tbl_contains(cb_files, "pkg/second.lua"))
+
+			-- 二进制与 >200KB 大文件安全降级为路径提示（不把原始二进制灌入 resource）
+			local bin_path = dir .. "/pkg/bin.dat"
+			local bf = assert(io.open(bin_path, "wb"))
+			bf:write("\0\1\2\3binary")
+			bf:close()
+			local big_path = dir .. "/pkg/huge.txt"
+			local hf = assert(io.open(big_path, "wb"))
+			hf:write(string.rep("A", 210 * 1024))
+			hf:close()
+
+			local blocks = mentions.resolve_mentions("@pkg/bin.dat @pkg/huge.txt", { cwd = dir })
+			h.assert_eq(2, #blocks)
+			h.assert_eq("text", blocks[1].type)
+			h.assert_contains("Referenced binary file", blocks[1].text)
+			h.assert_eq("text", blocks[2].type)
+			h.assert_contains("Referenced large file", blocks[2].text)
+
 			vim.fn.delete(dir, "rf")
 		end,
 	},

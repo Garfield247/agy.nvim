@@ -96,4 +96,58 @@ for line in sys.stdin:
 			h.assert_eq(0, transport.active_count())
 		end,
 	},
+	{
+		"spawn_missing_cmd_fails_explicitly_and_stop_all_cleans_env_processes",
+		function()
+			local bad_t = transport.new({
+				cmd = "nonexistent-agy-cmd-xyz-999",
+			})
+			local bad_ok, bad_err = bad_t:start()
+			h.assert_eq(false, bad_ok)
+			h.assert_contains("failed to spawn", bad_err)
+
+			local got_env = nil
+			local exited = 0
+			local py_env = [[
+import os, sys, json
+sys.stdout.write(json.dumps({"val": os.environ.get("AGY_TEST_ENV_KEY")}) + "\n")
+sys.stdout.flush()
+sys.stdin.read()
+]]
+			local t1 = transport.new({
+				cmd = "python3",
+				args = { "-u", "-c", py_env },
+				env = { AGY_TEST_ENV_KEY = "env_ok_123" },
+				callbacks = {
+					on_message = function(msg)
+						got_env = msg.val
+					end,
+					on_exit = function()
+						exited = exited + 1
+					end,
+				},
+			})
+			local t2 = transport.new({
+				cmd = "python3",
+				args = { "-u", "-c", "import sys; sys.stdin.read()" },
+				callbacks = {
+					on_exit = function()
+						exited = exited + 1
+					end,
+				},
+			})
+			h.assert_true(t1:start())
+			h.assert_true(t2:start())
+			h.assert_eq(2, transport.active_count())
+
+			h.wait_until(function()
+				return got_env == "env_ok_123"
+			end, 3000)
+
+			transport.stop_all()
+			h.wait_until(function()
+				return exited == 2 and transport.active_count() == 0
+			end, 3000)
+		end,
+	},
 })
